@@ -5,12 +5,38 @@ A self-hosted private mesh network and personal cloud storage, in one container,
 Every device you own joins a private, encrypted WireGuard network. Services live only on that network, so you
 reach your own things from anywhere without exposing a login page to the internet.
 
-> **Status: early.** Accounts, device enrollment, the LAN mesh, the Departures Board, Lockers (file storage),
+> **Status: early.** Accounts, device enrollment, local AI with API keys, the LAN mesh, the Departures Board, Lockers (file storage),
 > Wake-on-LAN (Whistle), local HTTPS, NAT traversal (STUN, hole punching), the relay (Signal Box, over UDP and
 > WebSocket), device key expiry and ticket QR codes are built. They are tested on loopback and with simulated failures
 > only: the NAT test lab and a real phone-hotspot run have not been done. Mesh name resolution, automatic certificates for
 > real domains are not built yet. The Android app is written and builds, but has not been run on a phone. See [What works today](#what-works-today) and
 > [the threat model](docs/threat-model.md).
+
+## What it can do
+
+**Private network**
+- Join your devices (Linux today) into one encrypted WireGuard mesh with a single-use **ticket** or QR code. Devices of one user reach each other; different users stay isolated.
+- Direct connections on the same LAN and across NATs (STUN, hole punching), with a relay (**Signal Box**, over UDP or WebSocket) when a direct path is impossible, so it also works behind a Cloudflare Tunnel.
+- Device key expiry with a warning and a Renew button, and one-click revoke.
+
+**Personal cloud**
+- **Lockers**: browse, upload (resumable, any size), download, move and delete files in the browser; mount them with WebDAV or `way lockers mount` (rclone).
+
+**Wake-on-LAN (Whistle)**
+- Wake a sleeping machine at home from the dashboard or `way whistle`.
+
+**Local AI from anywhere**
+- Register your own Ollama server and chat with it from the dashboard. If your PC is asleep, the Station wakes it with Wake-on-LAN first, then streams the reply.
+- Create **API keys** (`wsk_…`, shown once, revocable, optional expiry) so other apps can use your local models through an OpenAI-style `/v1/chat/completions`. Asleep PC? The app gets `503` + `Retry-After` and retries.
+
+**Accounts and safety**
+- Setup code, admin and user roles, invite-only / open / closed registration, Argon2id passwords, CSRF protection and rate limits.
+- **Guest mode** on the sign-in page: a look-around with sample data that never touches the server. An optional **Try the demo** gives a real, limited, self-deleting guest session.
+- A threat model with a test behind every protection: [docs/threat-model.md](docs/threat-model.md).
+
+**Run it**
+- One small container (31 MB), an embedded React dashboard, local HTTPS with its own CA, multi-arch images pushed with one command (`deploy/release.sh`), and optional self-updating.
+- Live example, run by the author on a Synology NAS behind Cloudflare: <https://waystation.nookarin.dev>
 
 ## Vocabulary
 
@@ -95,7 +121,10 @@ when the Station looks like it is on a bridge network.
 | Lockers: file browser, resumable uploads (tus), WebDAV, `way lockers mount` (rclone), disk reconciliation | Done (not yet tried on a Synology) |
 | Whistle (Wake-on-LAN) from the Board and `way whistle` | Done (needs host networking) |
 | Local AI: chat with Ollama on a PC at home, waking it with Wake-on-LAN first (admin only) | Done; see [Local AI](#local-ai) |
+| API keys (`wsk_`) so other apps can use your local AI through an OpenAI-style `/v1` (admin creates them) | Done; see [Local AI](#local-ai) |
+| **Guest mode** button: a browser-only look-around with sample data, every action switched off | Done; see [Demo mode](#demo-mode) |
 | **Try the demo** button: a limited guest session with no account (`WAYSTATION_DEMO=true`, off by default) | Done; see [Demo mode](#demo-mode) |
+| Published image on ghcr.io (`deploy/release.sh`), opt-in self-updating (`deploy/compose.autoupdate.yaml`) | Done; see [Publishing the image yourself](#publishing-the-image-yourself) |
 | HTTPS with a Station-generated local CA | Done |
 | TOTP, passkeys, device key expiry, admin approval | Planned |
 | Lockers sharing, trash, quotas | Planned |
@@ -138,6 +167,13 @@ bash deploy/release.sh 1.0.0       # vet + tests, then pushes :1.0.0 and :latest
 Then pull `ghcr.io/nookarin/waystation:1.0.0` in Synology Container Manager (make the package public, or log the NAS in to ghcr.io).
 Pinned version tags let you roll back a bad update. On Linux or macOS, `make release VERSION=1.0.0` does the same.
 
+### First run on a NAS: two common errors
+
+- `open /data/waystation.db: permission denied`: the container runs as user `65532`, so give it the data folder: `sudo chown -R 65532:65532 ./data`. Create the folder yourself first, or Docker makes it root-owned.
+- `listen tcp :8080: bind: address already in use`: with host networking the container uses the NAS's own ports and something else has 8080. Set `WAYSTATION_BOARD_ADDR: ":18080"` and `WAYSTATION_CONTROL_ADDR: ":18081"` under `environment:`.
+
+In Container Manager the image is the `image:` line of `compose.yaml` (pin a version such as `ghcr.io/nookarin/waystation:1.0.1`), then stop the project and **Build** it again.
+
 ### Updating the NAS
 
 Two ways, pick one:
@@ -178,11 +214,11 @@ Notes:
 Apps that speak the OpenAI format (Open WebUI, Continue, phone chat apps, scripts) can use your local AI too. In the AI tab, **Create API key**
 (name, which AI server, optional expiry). The key starts with `wsk_` and is shown **once**; Waystation keeps only a hash. In the app, set:
 
-- Base URL: your Waystation address plus `/v1` (shown in the AI tab, for example `https://nookarin.dev/waystation/v1`)
+- Base URL: your Waystation address plus `/v1` (shown in the AI tab, for example `https://waystation.nookarin.dev/v1`)
 - API key: the `wsk_...` key; model: any model listed by `GET /v1/models`
 
 ```sh
-curl https://nookarin.dev/waystation/v1/chat/completions \
+curl https://waystation.nookarin.dev/v1/chat/completions \
   -H "Authorization: Bearer wsk_..." -H "Content-Type: application/json" \
   -d '{"model":"llama3.2:3b","messages":[{"role":"user","content":"Hello"}]}'
 ```
@@ -247,9 +283,9 @@ test/integration  root-only mesh tests
 
 [AGPL-3.0](LICENSE)
 
-## Publishing under a URL prefix (reverse proxy / Cloudflare Tunnel)
+## Publishing behind a reverse proxy or Cloudflare Tunnel
 
-Waystation can be served at `https://nookarin.dev/waystation/` behind a proxy that terminates TLS.
+Waystation can be served at `https://waystation.nookarin.dev` (its own subdomain, the recommended form) behind a proxy that terminates TLS. It can also run under a path of a shared hostname, see `WAYSTATION_BASE_PATH` below.
 
 ```sh
 docker compose -f compose.yaml -f compose.public.yaml up -d
@@ -257,8 +293,8 @@ docker compose -f compose.yaml -f compose.public.yaml up -d
 
 | Setting | Purpose |
 |---|---|
-| `WAYSTATION_BASE_PATH=/waystation` | Serve under the prefix. Requests without it still work, so LAN use at `http://nas:8080/` is unchanged. Cookies are scoped to the prefix. |
-| `WAYSTATION_PUBLIC_URL=https://nookarin.dev/waystation` | Embedded in tickets. Riders append `/control/v1/...`. |
+| `WAYSTATION_BASE_PATH` | Leave unset on a subdomain. Only for a path such as `/waystation` on a shared hostname: Waystation is then served under the prefix, requests without it still work (LAN use is unchanged), and cookies are scoped to the prefix. Set `WAYSTATION_SECURE_COOKIES=true` either way, but note that with a prefix the flag applies only to requests that arrive through it. |
+| `WAYSTATION_PUBLIC_URL=https://waystation.nookarin.dev` | Embedded in tickets. Riders append `/control/v1/...`. |
 | `WAYSTATION_SECURE_COOKIES=true` | Required when TLS ends at the proxy. Applies to requests that arrive through the prefix; plain LAN requests to `http://nas:18080/` get a normal (non-Secure, path `/`) cookie so you can still sign in there. |
 | `WAYSTATION_ALLOW_PUBLIC_CLIENTS=true` | Lifts the LAN-only rule on the Board. **This puts the login page on the internet.** First-run setup stays LAN-only (see below). |
 | `WAYSTATION_DEMO=true` | Adds a **Try the demo** button to the sign-in page: one click gives a throwaway guest session with no account. Off by default. A guest is never an admin, sees only Lockers (2 MB per file, 10 MB and 100 entries in total), cannot use Devices, tickets, users or settings, and is deleted with its files after 2 hours. At most 25 guests exist at once, and one client address can start 5 per hour. Needs the admin account to exist. |
@@ -275,7 +311,7 @@ from a private address and carries no proxy header (`CF-Connecting-IP`, `CF-Ray`
 with `WAYSTATION_ALLOW_PUBLIC_CLIENTS=true` and a wrong `WAYSTATION_TRUSTED_PROXIES`. Create the admin account at `http://<your-nas>:18080/` on your
 LAN before (or without) publishing; visitors through the tunnel just see the sign-in page.
 
-`deploy/cloudflared.example.yml` shows the two ingress rules to add to your existing tunnel: `/waystation/control/*` to port 18081 and the rest of `/waystation` to port 18080 (change them with `WAYSTATION_BOARD_PORT` and `WAYSTATION_CONTROL_PORT` in a `.env` file). Keep your other project's rules.
+`deploy/cloudflared.example.yml` shows the two ingress rules to add to your existing tunnel: `waystation.nookarin.dev` paths under `/control/` to port 18081, and everything else on that hostname to port 18080 (change them with `WAYSTATION_BOARD_PORT` and `WAYSTATION_CONTROL_PORT` in a `.env` file). Keep your other project's rules.
 
 WireGuard (UDP 51820) cannot travel through a Cloudflare Tunnel, so remote devices reach the Station through the **Signal Box** over WebSocket
 (see "Connecting through NAT and the Signal Box" below). `compose.public.yaml` already advertises only that transport. Throughput is lower than a

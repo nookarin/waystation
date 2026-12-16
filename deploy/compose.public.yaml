@@ -1,4 +1,4 @@
-# Override for publishing Waystation at https://nookarin.dev/waystation through an
+# Override for publishing Waystation at https://waystation.nookarin.dev through an
 # existing Cloudflare Tunnel (cloudflared) that already runs on this NAS.
 #
 #   docker compose -f compose.yaml -f compose.public.yaml up -d
@@ -9,12 +9,13 @@ services:
       # file next to this compose file (then update the two cloudflared routes to match).
       WAYSTATION_BOARD_ADDR: ":${WAYSTATION_BOARD_PORT:-18080}"
       WAYSTATION_CONTROL_ADDR: ":${WAYSTATION_CONTROL_PORT:-18081}"
-      WAYSTATION_PUBLIC_URL: "https://nookarin.dev/waystation"   # embedded in tickets; Riders append /control/v1/...
-      WAYSTATION_BASE_PATH: "/waystation"
+      WAYSTATION_PUBLIC_URL: "https://waystation.nookarin.dev"   # embedded in tickets; Riders append /control/v1/...
+      # No WAYSTATION_BASE_PATH: Waystation is served from the root of its own subdomain.
+      # (If you ever publish under a path of a shared hostname instead, set WAYSTATION_BASE_PATH to that path.)
       WAYSTATION_SECURE_COOKIES: "true"                         # Cloudflare terminates TLS
       # A Cloudflare Tunnel carries HTTP(S) only, no UDP. Remote devices therefore reach
       # the Station through the Signal Box over WebSocket (served on the control route,
-      # /waystation/control/v1/relay, which the existing control ingress rule covers),
+      # /control/v1/relay, which the existing control ingress rule covers),
       # and the UDP-based paths are not advertised.
       WAYSTATION_RELAY_WS: "true"
       WAYSTATION_RELAY_UDP_ADVERTISE: "off"
