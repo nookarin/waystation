@@ -12,6 +12,8 @@ reach your own things from anywhere without exposing a login page to the interne
 > real domains are not built yet. The Android app is written and builds, but has not been run on a phone. See [What works today](#what-works-today) and
 > [the threat model](docs/threat-model.md).
 
+> **New here? Follow the [step-by-step installation guide](docs/installation.md)** (Docker Compose or Synology, first sign-in, adding a device, troubleshooting).
+
 ## What it can do
 
 **Private network**
@@ -48,6 +50,8 @@ reach your own things from anywhere without exposing a login page to the interne
 | **Departures Board** | The web dashboard |
 
 ## Quick start
+
+The short version. For every step in detail, with Synology instructions and troubleshooting, see the [installation guide](docs/installation.md).
 
 ```sh
 mkdir waystation && cd waystation
