@@ -138,6 +138,19 @@ bash deploy/release.sh 1.0.0       # vet + tests, then pushes :1.0.0 and :latest
 Then pull `ghcr.io/nookarin/waystation:1.0.0` in Synology Container Manager (make the package public, or log the NAS in to ghcr.io).
 Pinned version tags let you roll back a bad update. On Linux or macOS, `make release VERSION=1.0.0` does the same.
 
+### Updating the NAS
+
+Two ways, pick one:
+
+- **By hand (default).** Run `bash deploy/release.sh 1.1.0` on your PC, then in Container Manager change the image tag (or press **Pull** for `:latest`) and rebuild the project. Pin a version tag so you can roll back.
+- **Self-updating (opt-in).** Add `deploy/compose.autoupdate.yaml` to the project. A helper container (Watchtower) checks the registry every day at 04:00, pulls a newer `:latest` and restarts Waystation. Change the time with `WAYSTATION_UPDATE_SCHEDULE` in `.env`.
+
+  ```
+  docker compose -f compose.yaml -f compose.autoupdate.yaml up -d
+  ```
+
+  The helper needs the Docker socket (root-equivalent on the NAS), so it is a separate file and Waystation itself never gets it. Updates are unattended and the database only migrates forward: back up `./data` now and then, and read the notes at the top of the file first.
+
 ## Local AI
 
 Use the AI model on your home PC from anywhere, through your Waystation. Sign in as admin, open the **AI** tab, add the PC, and chat.
@@ -182,6 +195,10 @@ curl https://nookarin.dev/waystation/v1/chat/completions \
   Limits: 60 requests per minute per key; 20 wrong keys per minute from one address are throttled.
 
 ## Demo mode
+
+The sign-in page always has a **Guest mode** button. It is a look-around that runs only in the browser: it shows sample data, makes no request to the Station, creates no session, and every action is switched off. **Try the demo** (when `WAYSTATION_DEMO` is on) is different: a real, limited guest session.
+
+The sign-in page always has a **Guest mode** button. It is a look-around that runs only in the browser: it shows sample data, makes no request to the Station, creates no session, and every action is switched off. **Try the demo** (below, when `WAYSTATION_DEMO` is on) is different: a real, limited guest session.
 
 For a public showcase instance, set `WAYSTATION_DEMO=true`. The sign-in page then shows **Try the demo**, which opens a
 throwaway guest session with no username or password. It is a deliberate hole in sign-in, so it is tightly limited:

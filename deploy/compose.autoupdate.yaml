@@ -1,0 +1,40 @@
+# Optional: keep Waystation up to date by itself.
+#
+#   docker compose -f compose.yaml -f compose.autoupdate.yaml up -d
+#   (add -f compose.public.yaml as well if you use it)
+#
+# A small helper container (Watchtower) checks the registry once a day. If a newer
+# image has been pushed under the tag in compose.yaml (:latest by default), it pulls
+# it and restarts Waystation. Only containers carrying the label below are touched.
+#
+# Read this before you turn it on:
+#  * The helper needs the Docker socket, which is root-equivalent on the NAS. That is
+#    why it is a separate, opt-in file. Waystation itself never gets the socket.
+#  * Updates are unattended. Back up ./data now and then. A newer Waystation migrates
+#    the database forward on start and cannot be taken back to an older version
+#    without restoring a backup.
+#  * To stop following :latest, pin the version in compose.yaml
+#    (ghcr.io/nookarin/waystation:1.0.0) and update by changing that line.
+#  * The upstream containrrr/watchtower project is archived. This file defaults to a
+#    maintained fork; set WATCHTOWER_IMAGE in .env to use another one.
+services:
+  waystation:
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  watchtower:
+    image: ${WATCHTOWER_IMAGE:-nickfedor/watchtower:latest}
+    container_name: waystation-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"        # update only containers that opt in with the label
+      WATCHTOWER_CLEANUP: "true"             # remove the old image after updating
+      WATCHTOWER_SCHEDULE: "${WAYSTATION_UPDATE_SCHEDULE:-0 0 4 * * *}"   # every day at 04:00 (seconds first)
+      WATCHTOWER_ROLLING_RESTART: "false"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    cap_drop:
+      - ALL

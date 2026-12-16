@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, type RegistrationMode } from './api';
+import { api, setPreview, type RegistrationMode } from './api';
 
 function Field(props: { label: string; value: string; onChange: (v: string) => void; type?: string; autoComplete?: string; hint?: string }) {
   return (
@@ -52,6 +52,9 @@ export function AuthPage({ mode, demo = false }: { mode: RegistrationMode; demo?
   const login = useAuthMutation('login', () => ({ username, password }));
   const register = useAuthMutation('register', () => ({ username, password, invite_code: invite }));
   const tryDemo = useAuthMutation('demo', () => undefined);
+  const qc = useQueryClient();
+  // Guest mode is only in the browser: no request is made and no session is created.
+  const guestMode = () => { setPreview(true); void qc.invalidateQueries({ queryKey: ['state'] }); };
   const canRegister = mode !== 'closed';
   const m = tab === 'login' ? login : register;
   const submit = (e: FormEvent) => { e.preventDefault(); m.mutate(); };
@@ -73,9 +76,13 @@ export function AuthPage({ mode, demo = false }: { mode: RegistrationMode; demo?
         <button type="submit" disabled={m.isPending}>{tab === 'login' ? 'Sign in' : 'Create account'}</button>
         {m.isError && <p className="error" role="alert">{m.error.message}</p>}
       </form>
+      <div className="demo">
+        <p className="muted small">Just looking? See the dashboard with sample data. Nothing works, it is only a preview.</p>
+        <button type="button" className="ghost" onClick={guestMode}>Guest mode</button>
+      </div>
       {demo && (
         <div className="demo">
-          <p className="muted small">Just looking? No account needed.</p>
+          <p className="muted small">Want to try the real thing for a couple of hours? No account needed.</p>
           <button type="button" className="ghost" disabled={tryDemo.isPending} onClick={() => tryDemo.mutate()}>
             Try the demo
           </button>

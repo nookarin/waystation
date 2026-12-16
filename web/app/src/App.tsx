@@ -41,9 +41,15 @@ function Shell({ state }: { state: State }) {
   const user = state.user!;
   const admin = user.role === 'admin';
   const guest = !!user.guest;
+  const preview = !!state.preview;
   const logout = useMutation({
     mutationFn: () => api('POST', 'logout'),
-    onSuccess: () => { setCsrf(undefined); qc.clear(); void qc.invalidateQueries({ queryKey: ['state'] }); },
+    onSuccess: () => {
+      setCsrf(undefined);
+      // Drop everything except the state query, which the page is still watching, then reload it.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'state' });
+      void qc.invalidateQueries({ queryKey: ['state'] });
+    },
   });
   const tabs: [Tab, string, boolean][] = [
     ['devices', 'Devices', !guest],
@@ -64,10 +70,15 @@ function Shell({ state }: { state: State }) {
               onClick={(e) => { e.preventDefault(); go(t); }}>{label}</a>
           ))}
         </nav>
-        <span className="who">{guest ? 'Demo guest' : user.username}{admin ? ' (admin)' : ''}</span>
-        <button className="ghost" onClick={() => logout.mutate()}>Sign out</button>
+        <span className="who">{preview ? 'Guest mode' : guest ? 'Demo guest' : user.username}{admin && !preview ? ' (admin)' : ''}</span>
+        <button className="ghost" onClick={() => logout.mutate()}>{preview ? 'Exit guest mode' : 'Sign out'}</button>
       </header>
       <main>
+        {preview && (
+          <p className="warn" role="status">
+            Guest mode: you are looking at sample data. Buttons that change anything are switched off.
+          </p>
+        )}
         {guest && (
           <p className="warn" role="status">
             You are in the demo. Files here are limited in size and are deleted after a couple of hours.

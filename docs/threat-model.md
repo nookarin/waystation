@@ -77,6 +77,10 @@ Update this file in the same change as any change to the trust boundaries below.
 | CSRF / XSS on the Board | Origin and Fetch-Metadata checks, CSRF token, strict CSP, downloads as attachments with `nosniff`. |
 | Database or key theft from disk | Keys and backups are mode 0600. The image is `distroless/static:nonroot`, and the compose files never mount the Docker socket or run privileged. The Station also runs with `read_only: true`, all capabilities dropped and `no-new-privileges` (tested with `docker run`), but the compose files do not set those yet. **Residual:** an attacker with the data volume has the Station keys and the database. |
 
+### Guest mode (browser-only preview)
+
+The "Guest mode" button never contacts the Station: the page answers every read from built-in sample data and refuses every change, so it creates no session and has no server-side path to abuse. It shows no real data. Tests: `src/preview.test.ts` (no `fetch`, every change refused) and `e2e/guest-mode.spec.ts` (no request reaches `/api` after the button is pressed).
+
 ### Demo mode (`WAYSTATION_DEMO`, REF-4 and REF-8)
 
 "Try the demo" lets anyone who can reach the Board start a guest session without an account. It is off by default.

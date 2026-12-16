@@ -1,3 +1,5 @@
+import { previewApi } from './preview';
+
 // Every URL is relative ("api/..."), so the app works at any path prefix.
 
 export type Role = 'admin' | 'user';
@@ -22,6 +24,8 @@ export interface State {
   control_url?: string;
   whistle?: { available: boolean; reason?: string };
   lockers: boolean;
+  /** True while "Guest mode" is on: sample data only, nothing reaches the Station. */
+  preview?: boolean;
   /** True when the sign-in page should offer "Try the demo". */
   demo?: boolean;
   /** True when the signed-in admin can use AI providers. */
@@ -119,6 +123,11 @@ export interface Listing {
   usage: Usage;
 }
 
+// "Guest mode" (see preview.ts): while on, api() answers from sample data and never calls fetch.
+let previewOn = false;
+export const isPreview = () => previewOn;
+export const setPreview = (on: boolean) => { previewOn = on; };
+
 let csrfToken = '';
 export const setCsrf = (t: string | undefined) => { csrfToken = t ?? ''; };
 export const getCsrf = () => csrfToken;
@@ -128,6 +137,12 @@ export class ApiError extends Error {
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  if (previewOn) {
+    if (method === 'POST' && path === 'logout') { previewOn = false; return {} as T; }
+    const r = previewApi(method, path);
+    if (!r.ok) throw new ApiError(r.message, r.status);
+    return r.data as T;
+  }
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (csrfToken) headers['X-CSRF-Token'] = csrfToken;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
-import { api, formatBytes, getCsrf, joinPath, parentPath, qs, type Listing } from './api';
+import { api, formatBytes, getCsrf, isPreview, joinPath, parentPath, qs, type Listing } from './api';
 
 interface Progress { name: string; done: number; total: number; error?: string }
 
@@ -32,6 +32,10 @@ function useUploader(onDone: () => void, guest: boolean) {
   }, [uppy]);
   const add = useCallback((files: FileList | File[], dir: string) => {
     for (const file of Array.from(files)) {
+      if (isPreview()) { // guest mode: nothing is uploaded
+        setProgress((cur) => ({ ...cur, [file.name]: { name: file.name, done: 0, total: file.size, error: 'Guest mode is view-only. Sign in to use this.' } }));
+        continue;
+      }
       if (guest) {
         // Demo guests upload small files in one request (no resumable uploads).
         const id = `${file.name}-${Date.now()}`;
@@ -148,7 +152,9 @@ export function LockersPage({ guest = false }: { guest?: boolean }) {
               <div className="meta">{e.is_dir ? 'Folder' : formatBytes(e.size)} · {new Date(e.mod_time).toLocaleString()}</div>
             </div>
             <div className="actions">
-              {!e.is_dir && <a className="button" href={'api/lockers/download?' + qs({ path: e.path })} download>Download</a>}
+              {!e.is_dir && (isPreview()
+                ? <button className="ghost" disabled title="Guest mode is view-only">Download</button>
+                : <a className="button" href={'api/lockers/download?' + qs({ path: e.path })} download>Download</a>)}
               <button className="ghost" onClick={() => {
                 const n = window.prompt('New name', e.name);
                 if (n && n !== e.name) move.mutate({ from: e.path, to: joinPath(parentPath(e.path), n) });

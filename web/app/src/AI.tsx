@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, getCsrf, timeAgo, type AIKey, type AIProvider, type AIStatus } from './api';
+import { PREVIEW_CHAT_REPLY } from './preview';
+import { api, getCsrf, isPreview, timeAgo, type AIKey, type AIProvider, type AIStatus } from './api';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 
@@ -25,6 +26,10 @@ async function ensureOnline(p: AIProvider, phase: (s: string) => void): Promise<
 
 /** Reads Ollama's streamed lines and calls onToken for each piece of the reply. */
 async function streamChat(id: string, model: string, messages: Msg[], onToken: (t: string) => void, signal: AbortSignal) {
+  if (isPreview()) { // guest mode: a made-up reply, no request
+    for (const w of PREVIEW_CHAT_REPLY.split(/(?<= )/)) { if (signal.aborted) return; onToken(w); await sleep(40); }
+    return;
+  }
   const res = await fetch(`api/ai/providers/${id}/chat`, {
     method: 'POST', credentials: 'same-origin', signal,
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
