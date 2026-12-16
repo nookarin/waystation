@@ -24,9 +24,35 @@ export interface State {
   lockers: boolean;
   /** True when the sign-in page should offer "Try the demo". */
   demo?: boolean;
+  /** True when the signed-in admin can use AI providers. */
+  ai?: boolean;
   /** False when the Station runs with device key expiry switched off. */
   key_expiry?: boolean;
   ca_fingerprint?: string;
+}
+
+export interface AIProvider {
+  id: string;
+  name: string;
+  url: string;
+  mac?: string;
+  created_at: string;
+}
+
+export interface AIKey {
+  id: string;
+  name: string;
+  provider_id: string;
+  /** First characters of the key, to tell keys apart. The key itself is never shown again. */
+  prefix: string;
+  created_at: string;
+  last_used_at?: string;
+  expires_at?: string;
+}
+
+export interface AIStatus {
+  online: boolean;
+  models: string[];
 }
 
 export interface Device {

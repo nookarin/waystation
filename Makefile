@@ -1,4 +1,4 @@
-.PHONY: web build test vet fuzz integration docker clean
+.PHONY: web build test vet fuzz integration docker release clean
 
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -29,6 +29,18 @@ integration:
 
 docker:
 	docker build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) -t ghcr.io/nookarin/waystation:$(VERSION) .
+
+# Publish the image from this machine (no CI needed). One-time: docker login ghcr.io
+# (user: your GitHub name, password: a token with write:packages).
+#   make release VERSION=1.0.0
+# Pushes ghcr.io/nookarin/waystation:1.0.0 and :latest for amd64 and arm64.
+# Set PLATFORMS=linux/amd64 to build only for Intel/AMD NAS models.
+REGISTRY ?= ghcr.io/nookarin/waystation
+PLATFORMS ?= linux/amd64,linux/arm64
+release: vet test
+	@test "$(VERSION)" != "dev" || { echo "usage: make release VERSION=1.0.0"; exit 1; }
+	docker buildx build -f deploy/Dockerfile --platform $(PLATFORMS) --build-arg VERSION=$(VERSION) \
+		-t $(REGISTRY):$(VERSION) -t $(REGISTRY):latest --push .
 
 clean:
 	rm -rf bin

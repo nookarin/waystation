@@ -75,3 +75,9 @@ progress { width: 140px; }
 
 .demo { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); text-align: center; }
 .demo p { margin: 0 0 8px; }
+
+.chat { margin: 12px 0 20px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.chat .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.messages { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; }
+.msg { margin: 0 0 10px; white-space: pre-wrap; }
+.msg.user { color: var(--muted); }

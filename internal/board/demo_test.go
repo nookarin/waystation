@@ -62,7 +62,7 @@ func newDemoEnv(t *testing.T, demo, withAdmin bool) *demoEnv {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	b, err := New(ctx, Config{
-		Accounts: acc, Lockers: lk, Demo: demo, AllowPublicClients: true,
+		Accounts: acc, Lockers: lk, Demo: demo, AllowPublicClients: true, DB: st.DB,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -236,6 +236,15 @@ func TestGuestCannotReachClosedRoutes(t *testing.T) {
 		{"POST", "/api/lockers/uploads", ""},
 		{"HEAD", "/api/lockers/uploads/abc", ""},
 		{"PATCH", "/api/lockers/uploads/abc", ""},
+		{"GET", "/api/ai/providers", ""},
+		{"POST", "/api/ai/providers", `{"name":"x","url":"http://192.168.1.5"}`},
+		{"DELETE", "/api/ai/providers/abc", ""},
+		{"GET", "/api/ai/providers/abc/status", ""},
+		{"POST", "/api/ai/providers/abc/wake", ""},
+		{"GET", "/api/ai/keys", ""},
+		{"POST", "/api/ai/keys", `{"name":"x","provider_id":"abc"}`},
+		{"DELETE", "/api/ai/keys/abc", ""},
+		{"POST", "/api/ai/providers/abc/chat", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`},
 	}
 	for _, rt := range closed {
 		rec := g.do(rt.method, rt.path, rt.body)

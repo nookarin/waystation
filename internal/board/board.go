@@ -6,6 +6,7 @@ package board
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nookarin/waystation/internal/accounts"
+	"github.com/nookarin/waystation/internal/ai"
 	"github.com/nookarin/waystation/internal/control"
 	"github.com/nookarin/waystation/internal/devices"
 	"github.com/nookarin/waystation/internal/identity"
@@ -64,7 +66,9 @@ type Config struct {
 	BasePath string
 	// Demo turns on the "Try the demo" button: one click gives a limited guest
 	// session with no account. Off by default; see demo.go (REF-4, REF-8).
-	Demo   bool
+	Demo bool
+	// DB enables AI providers (an Ollama server woken with Wake-on-LAN). Nil = off.
+	DB     *sql.DB
 	Static fs.FS
 	Log    *slog.Logger
 }
@@ -85,6 +89,18 @@ type Board struct {
 	setupLimiter *accounts.Limiter
 	testLimiter  *accounts.Limiter
 	guestLimiter *accounts.Limiter // demo sessions started per client address
+
+	ai              *ai.Store // nil when AI providers are off
+	aiClient        *ai.Client
+	aiWakeFn        func(mac string) (int, error)
+	aiStatusLimiter *accounts.Limiter
+	aiWakeLimiter   *accounts.Limiter
+	aiChatLimiter   *accounts.Limiter
+	// API keys: failed keys per client address, requests per key, wake packets per provider.
+	aiKeyFailLimiter      *accounts.Limiter
+	aiKeyLimiter          *accounts.Limiter
+	aiProviderWakeLimiter *accounts.Limiter
+	aiSlots               chan struct{} // concurrent chats
 }
 
 // New builds a Board. If no account exists yet it generates the one-time
@@ -101,6 +117,20 @@ func New(ctx context.Context, cfg Config) (*Board, error) {
 		setupLimiter: accounts.NewLimiter(10, 15*time.Minute),
 		testLimiter:  accounts.NewLimiter(20, time.Minute),
 		guestLimiter: accounts.NewLimiter(demoStartsPerHour, time.Hour),
+
+		aiClient:        ai.NewClient(ai.ClientOptions{}),
+		aiWakeFn:        realWake,
+		aiStatusLimiter: accounts.NewLimiter(60, time.Minute),
+		aiWakeLimiter:   accounts.NewLimiter(6, time.Minute),
+		aiChatLimiter:   accounts.NewLimiter(30, time.Minute),
+		aiSlots:         make(chan struct{}, maxConcurrentChats),
+
+		aiKeyFailLimiter:      accounts.NewLimiter(20, time.Minute),
+		aiKeyLimiter:          accounts.NewLimiter(60, time.Minute),
+		aiProviderWakeLimiter: accounts.NewLimiter(1, 45*time.Second),
+	}
+	if cfg.DB != nil {
+		b.ai = ai.NewStore(cfg.DB)
 	}
 	need, err := cfg.Accounts.NeedsSetup(ctx)
 	if err != nil {
@@ -176,6 +206,9 @@ func (b *Board) Handler() http.Handler {
 			w.Header().Set("Content-Disposition", `attachment; filename="waystation-ca.crt"`)
 			w.Write(b.cfg.TLS.CAPEM())
 		})
+	}
+	if b.ai != nil {
+		b.aiRoutes(mux)
 	}
 	if b.cfg.Lockers != nil {
 		b.lockerRoutes(mux)

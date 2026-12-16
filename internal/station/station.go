@@ -212,7 +212,7 @@ func Start(ctx context.Context, cfg Config) (*Station, error) {
 		Lockers: lk, MaxUploadBytes: cfg.MaxUploadBytes, TLS: s.tls,
 		Accounts: acc, Devices: s.devices, Tickets: tk, Control: s.control, Keys: s.keys,
 		OnChange: s.changed, Relayed: s.relayedDevices, Probe: s.probeDevice, SecureCookies: cfg.SecureCookies, AllowPublicClients: cfg.AllowPublicClients,
-		ClientIPHeader: cfg.ClientIPHeader, TrustedProxies: cfg.TrustedProxies, BasePath: cfg.BasePath, Demo: cfg.Demo,
+		ClientIPHeader: cfg.ClientIPHeader, TrustedProxies: cfg.TrustedProxies, BasePath: cfg.BasePath, Demo: cfg.Demo, DB: st.DB,
 		Static: cfg.Static, Log: s.log, BoardTLSURL: boardTLSURL(s.tls != nil, cfg.TLSAddr, s.devices.StationIP().String()),
 		ControlURL: func(r *http.Request) string {
 			if cfg.PublicURL != "" {

@@ -93,6 +93,35 @@ Update this file in the same change as any change to the trust boundaries below.
 
 **Residual:** a public demo puts a sign-in page on the internet (it needs `WAYSTATION_ALLOW_PUBLIC_CLIENTS`). The per-client limit depends on a correct client address (`WAYSTATION_CLIENT_IP_HEADER` with `WAYSTATION_TRUSTED_PROXIES`); behind a proxy without them, all visitors share one limit. Guest starts are only logged; there is no audit log yet.
 
+### AI providers (Ollama on another machine)
+
+The Station connects to an AI server on the owner's LAN and forwards chats to it. That is a server-side request made on behalf of a user, so it is
+treated like any other SSRF risk.
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A provider is used to reach the internet, the Station itself or a metadata service | Only private LAN addresses are accepted. An address literal is checked when saved; a name is checked again after resolution, inside the dialer, so DNS rebinding does not help. Loopback, link-local, multicast and public addresses are refused. Redirects are never followed and no environment proxy is used. | `TestParseTarget`, `TestAllowedIP`, `TestDefaultClientRefusesLoopbackAndRedirects`, `TestAdminManagesProviders` |
+| The forwarder becomes a general proxy | Only `GET /api/tags` and `POST /api/chat` are sent. The upstream body is rebuilt from the model name and messages, with `stream: true`; options, tools, keep-alive and other fields are dropped. Model names must match a strict pattern. | `TestProbeAndChatAgainstOllama`, `TestParseChatValidation` |
+| Someone other than the owner uses the AI or wakes the PC | Every route is admin-only (`b.auth(true, ...)`, which also refuses demo guests), and a provider is looked up by owner, so another user's id is "not found". | `TestOrdinaryUsersCannotUseAI`, `TestGuestCannotReachClosedRoutes`, `TestStoreCreateListDeleteAndIsolation` |
+| Abuse of compute, Wake-on-LAN or the connection | Limits per user: 30 chats and 6 wake packets per minute, 4 chats at once, bounded request and reply sizes, a cap of 10 providers. | `TestWakeSendsThePacketAndIsLimited` |
+
+#### API keys for other apps
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A stolen database or backup reveals usable keys | Keys are 256-bit random values; only their SHA-256 hash is stored, and the key is shown once. The listing returns a short prefix only. | `TestKeySecretIsRandomAndOnlyItsHashIsStored` |
+| A key is used for more than chatting | `/v1/models` and `/v1/chat/completions` only, bound to one provider; every other route returns 401 for a key, and a cookie session returns 401 on `/v1`. | `TestAKeyOpensOnlyTheTwoV1Calls` |
+| Guessing keys | Keys are unguessable; wrong keys are also throttled per client address (20 per minute; a right key is never refused for it, so set `WAYSTATION_TRUSTED_PROXIES` behind a proxy to throttle the real client) and are never compared outside a hash lookup. | `TestGuessingKeysIsThrottledPerClient`, `TestKeyLookup` |
+| A key outlives its owner or its purpose | The owner must still be an enabled, non-guest admin; keys expire (optional), are revoked at once, and are deleted with their provider. | `TestKeyLookup`, `TestKeyDiesWithItsProvider`, `TestBadMissingRevokedAndExpiredKeysAreRefused` |
+| An app turns the Station into a general proxy or a wake-packet cannon | The same fixed upstream calls and request rebuild as the dashboard (images, tools and unknown fields are dropped or refused); 60 requests per minute per key; at most one wake packet per provider every 45 s, and a caller that goes away never triggers one. | `TestParseOpenAIChat`, `TestSleepingPCIsWokenAndTheAppToldToRetry`, `TestKeyRateLimitAndErrorMapping` |
+
+**Residual:** a leaked key lets someone use the owner's compute and wake the PC until it is revoked. Keys have no per-model or per-token budget, and requests are
+not logged beyond wake packets and key creation or revocation. `/v1` is reachable wherever the Board is, so over a public domain it faces the internet.
+
+**Residual:** Ollama itself has no sign-in. Anyone on the home LAN can use it directly, and it must not be forwarded on the router. A compromised admin account can
+read what the AI says in a chat and can wake the PC; Waystation does not store chats. A stolen admin session over a public domain is the real risk, so a long
+password matters (two-factor sign-in is still planned).
+
 ## Not defended against
 
 - A compromised Station (it signs the netmap and holds the relay). Mitigations planned: device-signed enrolment, admin approval (DEV-6).

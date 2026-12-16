@@ -5,13 +5,14 @@ import { AuthPage, SetupPage } from './Auth';
 import { DevicesPage } from './Devices';
 import { LockersPage } from './Lockers';
 import { RoutesPage, SettingsPage, UsersPage } from './Admin';
+import { AIPage } from './AI';
 
-type Tab = 'devices' | 'lockers' | 'routes' | 'users' | 'settings';
+type Tab = 'devices' | 'lockers' | 'ai' | 'routes' | 'users' | 'settings';
 
 function useHashTab(): [Tab, (t: Tab) => void] {
   const read = (): Tab => {
     const h = window.location.hash.replace(/^#\/?/, '');
-    return (['devices', 'lockers', 'routes', 'users', 'settings'] as const).find((t) => t === h) ?? 'devices';
+    return (['devices', 'lockers', 'ai', 'routes', 'users', 'settings'] as const).find((t) => t === h) ?? 'devices';
   };
   const [tab, setTab] = useState<Tab>(read);
   useEffect(() => {
@@ -47,6 +48,7 @@ function Shell({ state }: { state: State }) {
   const tabs: [Tab, string, boolean][] = [
     ['devices', 'Devices', !guest],
     ['lockers', 'Lockers', state.lockers],
+    ['ai', 'AI', !!state.ai],
     ['routes', 'Routes', admin],
     ['users', 'Users', admin],
     ['settings', 'Settings', admin],
@@ -73,6 +75,7 @@ function Shell({ state }: { state: State }) {
         )}
         {active === 'devices' && <DevicesPage state={state} />}
         {active === 'lockers' && <LockersPage guest={guest} />}
+        {active === 'ai' && <AIPage />}
         {active === 'routes' && <RoutesPage />}
         {active === 'users' && <UsersPage />}
         {active === 'settings' && <SettingsPage state={state} />}

@@ -79,11 +79,13 @@ func TestReopenIsIdempotentAndKeepsData(t *testing.T) {
 	}
 }
 
-// undoLatestMigration reverts the schema changes of migrations 003 and 004 (update
+// undoLatestMigration reverts the schema changes of migrations 003 to 006 (update
 // this when a newer one is added), leaving a database as it was at migration 002.
 func undoLatestMigration(t *testing.T, st *Store) {
 	t.Helper()
 	for _, q := range []string{
+		`DROP TABLE ai_keys`,                  // migration 006
+		`DROP TABLE ai_providers`,             // migration 005
 		`ALTER TABLE users DROP COLUMN guest`, // migration 004
 		`DROP INDEX devices_user`,
 		`DROP INDEX tickets_expires`,

@@ -94,6 +94,7 @@ when the Station looks like it is on a bridge network.
 | Departures Board (React): devices, Lockers, users, settings; reachable on the LAN and inside the mesh | Done |
 | Lockers: file browser, resumable uploads (tus), WebDAV, `way lockers mount` (rclone), disk reconciliation | Done (not yet tried on a Synology) |
 | Whistle (Wake-on-LAN) from the Board and `way whistle` | Done (needs host networking) |
+| Local AI: chat with Ollama on a PC at home, waking it with Wake-on-LAN first (admin only) | Done; see [Local AI](#local-ai) |
 | **Try the demo** button: a limited guest session with no account (`WAYSTATION_DEMO=true`, off by default) | Done; see [Demo mode](#demo-mode) |
 | HTTPS with a Station-generated local CA | Done |
 | TOTP, passkeys, device key expiry, admin approval | Planned |
@@ -124,6 +125,61 @@ when the Station looks like it is on a bridge network.
 - All input parsers are fuzzed (`make fuzz`).
 
 Report vulnerabilities privately to the repository owner rather than in a public issue.
+
+## Publishing the image yourself
+
+No CI is needed to ship a release. From a machine with Docker (Docker Desktop is fine):
+
+```sh
+docker login ghcr.io               # once; user = your GitHub name, password = token with write:packages
+bash deploy/release.sh 1.0.0       # vet + tests, then pushes :1.0.0 and :latest for amd64 and arm64
+```
+
+Then pull `ghcr.io/nookarin/waystation:1.0.0` in Synology Container Manager (make the package public, or log the NAS in to ghcr.io).
+Pinned version tags let you roll back a bad update. On Linux or macOS, `make release VERSION=1.0.0` does the same.
+
+## Local AI
+
+Use the AI model on your home PC from anywhere, through your Waystation. Sign in as admin, open the **AI** tab, add the PC, and chat.
+If the PC is asleep, the Station sends a Wake-on-LAN packet (Whistle), waits until Ollama answers, then streams the reply.
+
+Set up the PC once:
+
+1. Install [Ollama](https://ollama.com) and pull a model (`ollama pull llama3.2`).
+2. Make Ollama listen on the network: set the environment variable `OLLAMA_HOST=0.0.0.0` and restart it. Allow port 11434 through the PC's firewall
+   **from your LAN only**. Do not forward this port on your router.
+3. Turn on Wake-on-LAN in the PC's BIOS and network adapter settings, and note its MAC address.
+4. In the AI tab, add the PC's LAN address (for example `http://192.168.1.50:11434`) and MAC. Give the PC a fixed address or DHCP reservation.
+
+Notes:
+
+- Admin only. Demo guests and ordinary users cannot use it. The Station only connects to **private LAN addresses** (loopback, public and
+  link-local addresses are refused, also after name resolution) and forwards only two Ollama calls: the model list and chat.
+- The Station needs host networking (like Whistle) so it can reach your LAN and send the wake packet.
+- Through a Cloudflare Tunnel the wake runs as short status checks (up to 3 minutes), then the reply streams. A very slow first token can still be cut
+  off by the tunnel's timeout.
+- Chats are not stored by Waystation. Limits: 30 chats and 6 wake packets per minute, 4 chats at once, 512 KB per request.
+
+### API keys for other apps
+
+Apps that speak the OpenAI format (Open WebUI, Continue, phone chat apps, scripts) can use your local AI too. In the AI tab, **Create API key**
+(name, which AI server, optional expiry). The key starts with `wsk_` and is shown **once**; Waystation keeps only a hash. In the app, set:
+
+- Base URL: your Waystation address plus `/v1` (shown in the AI tab, for example `https://nookarin.dev/waystation/v1`)
+- API key: the `wsk_...` key; model: any model listed by `GET /v1/models`
+
+```sh
+curl https://nookarin.dev/waystation/v1/chat/completions \
+  -H "Authorization: Bearer wsk_..." -H "Content-Type: application/json" \
+  -d '{"model":"llama3.2:3b","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+- A key opens only `GET /v1/models` and `POST /v1/chat/completions` (text only, streaming supported) for the one AI server it was made for. It cannot
+  open the dashboard or any other route, and a signed-in browser session does not work on `/v1`.
+- **If the PC is asleep**, the first request wakes it and the app gets `503` with `Retry-After: 15`. Retry after about 15 seconds. At most one wake
+  packet per AI server every 45 seconds.
+- Revoke a key in the AI tab and it stops working at once. Treat a key like a password: anyone who has it can use your PC's compute and wake it.
+  Limits: 60 requests per minute per key; 20 wrong keys per minute from one address are throttled.
 
 ## Demo mode
 

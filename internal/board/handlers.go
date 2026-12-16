@@ -26,6 +26,8 @@ type stateResp struct {
 	Lockers bool          `json:"lockers"`
 	// Demo is true when the sign-in page should offer "Try the demo".
 	Demo bool `json:"demo,omitempty"`
+	// AI is true when the signed-in admin can use AI providers.
+	AI bool `json:"ai,omitempty"`
 	// KeyExpiry is false when the Station runs with device key expiry switched
 	// off, so the dashboard can hide the renew and expiry controls (DEV-5).
 	KeyExpiry bool `json:"key_expiry"`
@@ -62,12 +64,15 @@ func (b *Board) handleState(w http.ResponseWriter, r *http.Request) {
 	if a := b.sessionFrom(r); a != nil {
 		resp.User, resp.CSRF = a.User, a.Sess.CSRF
 		resp.Lockers = b.cfg.Lockers != nil
+		resp.AI = b.ai != nil && a.User.IsAdmin()
 		// A demo guest gets nothing about the Station's network or certificate.
 		if !a.User.Guest {
-			resp.ControlURL = b.cfg.ControlURL(r)
+			if b.cfg.ControlURL != nil {
+				resp.ControlURL = b.cfg.ControlURL(r)
+			}
 			ok, why := whistle.Available()
 			resp.Whistle = &whistleState{Available: ok, Reason: why}
-			resp.KeyExpiry = b.cfg.Devices.KeyLifetime() > 0
+			resp.KeyExpiry = b.cfg.Devices != nil && b.cfg.Devices.KeyLifetime() > 0
 			if b.cfg.TLS != nil {
 				resp.CAFingerprint = b.cfg.TLS.Fingerprint()
 			}
