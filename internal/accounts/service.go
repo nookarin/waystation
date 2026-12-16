@@ -54,11 +54,14 @@ var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,31}$`)
 
 // User is an account.
 type User struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	Email     string    `json:"email,omitempty"`
-	Disabled  bool      `json:"disabled"`
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+	Email    string `json:"email,omitempty"`
+	Disabled bool   `json:"disabled"`
+	// Guest marks a throwaway demo account (see CreateGuest). A guest is never an
+	// admin and cannot sign in with a password.
+	Guest     bool      `json:"guest,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -142,22 +145,23 @@ func randToken(n int) (string, error) {
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	var dis int
+	var dis, guest int
 	var created int64
-	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &u.Email, &dis, &created); err != nil {
+	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &u.Email, &dis, &guest, &created); err != nil {
 		return nil, err
 	}
 	u.Disabled = dis != 0
+	u.Guest = guest != 0
 	u.CreatedAt = time.Unix(created, 0)
 	return &u, nil
 }
 
-const userCols = `id, username, role, email, disabled, created_at`
+const userCols = `id, username, role, email, disabled, guest, created_at`
 
 // NeedsSetup reports whether no account exists yet (ACC-1).
 func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE guest = 0`).Scan(&n); err != nil {
 		return false, err
 	}
 	return n == 0, nil
@@ -187,7 +191,7 @@ func (s *Service) Setup(ctx context.Context, username, password string) (*User, 
 	// cannot both win.
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO users(id, username, password_hash, role, created_at)
-		 SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+		 SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE guest = 0)`,
 		u.ID, u.Username, hash, u.Role, u.CreatedAt.Unix())
 	if err != nil {
 		return nil, err
@@ -284,12 +288,12 @@ func (s *Service) Authenticate(ctx context.Context, ip, username, password strin
 	}
 	var (
 		id, hash, role, email string
-		dis                   int
+		dis, guest            int
 		created               int64
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, password_hash, role, email, disabled, created_at FROM users WHERE username = ?`, key).
-		Scan(&id, &hash, &role, &email, &dis, &created)
+		`SELECT id, password_hash, role, email, disabled, guest, created_at FROM users WHERE username = ?`, key).
+		Scan(&id, &hash, &role, &email, &dis, &guest, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		VerifyPassword(password, s.dummyHash) // equalize timing
 		s.accountLimiter.Record(ipKey)
@@ -300,7 +304,8 @@ func (s *Service) Authenticate(ctx context.Context, ip, username, password strin
 		return nil, err
 	}
 	ok, verr := VerifyPassword(password, hash)
-	if verr != nil || !ok || dis != 0 {
+	// A guest has no password: refuse it here, whatever the hash says.
+	if verr != nil || !ok || dis != 0 || guest != 0 {
 		s.accountLimiter.Record(ipKey)
 		s.userLimiter.Record(key)
 		return nil, ErrInvalidCredentials
@@ -312,6 +317,14 @@ func (s *Service) Authenticate(ctx context.Context, ip, username, password strin
 
 // CreateSession starts a session and returns the opaque cookie token.
 func (s *Service) CreateSession(ctx context.Context, userID string) (token string, sess *Session, err error) {
+	return s.createSession(ctx, s.db, userID, SessionTTL)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func (s *Service) createSession(ctx context.Context, db execer, userID string, ttl time.Duration) (token string, sess *Session, err error) {
 	token, err = randToken(32)
 	if err != nil {
 		return "", nil, err
@@ -321,8 +334,8 @@ func (s *Service) CreateSession(ctx context.Context, userID string) (token strin
 		return "", nil, err
 	}
 	now := s.now()
-	sess = &Session{UserID: userID, CSRF: csrf, ExpiresAt: now.Add(SessionTTL)}
-	_, err = s.db.ExecContext(ctx,
+	sess = &Session{UserID: userID, CSRF: csrf, ExpiresAt: now.Add(ttl)}
+	_, err = db.ExecContext(ctx,
 		`INSERT INTO sessions(token_hash, user_id, csrf, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
 		hashToken(token), userID, csrf, now.Unix(), sess.ExpiresAt.Unix())
 	if err != nil {
@@ -339,12 +352,12 @@ func (s *Service) LookupSession(ctx context.Context, token string) (*Session, *U
 	var sess Session
 	var exp int64
 	var u User
-	var dis int
+	var dis, guest int
 	var created int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT s.user_id, s.csrf, s.expires_at, u.id, u.username, u.role, u.email, u.disabled, u.created_at
+		`SELECT s.user_id, s.csrf, s.expires_at, u.id, u.username, u.role, u.email, u.disabled, u.guest, u.created_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, hashToken(token)).
-		Scan(&sess.UserID, &sess.CSRF, &exp, &u.ID, &u.Username, &u.Role, &u.Email, &dis, &created)
+		Scan(&sess.UserID, &sess.CSRF, &exp, &u.ID, &u.Username, &u.Role, &u.Email, &dis, &guest, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
@@ -357,6 +370,7 @@ func (s *Service) LookupSession(ctx context.Context, token string) (*Session, *U
 		return nil, nil, ErrNotFound
 	}
 	u.Disabled = dis != 0
+	u.Guest = guest != 0
 	u.CreatedAt = time.Unix(created, 0)
 	return &sess, &u, nil
 }
@@ -388,7 +402,7 @@ func (s *Service) CreateInvite(ctx context.Context, adminID string) (code string
 
 // ListUsers returns all users (admin only; caller checks).
 func (s *Service) ListUsers(ctx context.Context) ([]*User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users WHERE guest = 0 ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +434,9 @@ func (s *Service) ResetPassword(ctx context.Context, targetID, newPassword strin
 	if err != nil {
 		return err
 	}
+	if target.Guest {
+		return ErrNotFound // guests never get a password
+	}
 	if err := CheckPasswordPolicy(target.Username, newPassword); err != nil {
 		return err
 	}
@@ -440,4 +457,84 @@ func (s *Service) ResetPassword(ctx context.Context, targetID, newPassword strin
 	}
 	s.userLimiter.Reset(target.Username)
 	return tx.Commit()
+}
+
+// guestHash is stored as a guest's password hash. It is not a valid hash, so no
+// password can ever match it (and Authenticate also refuses guests outright).
+const guestHash = "!"
+
+// ErrGuestsFull is returned by CreateGuest when the demo already has as many
+// live guests as allowed.
+var ErrGuestsFull = errors.New("the demo is busy, try again in a few minutes")
+
+// CreateGuest makes a throwaway demo user with a session that lasts ttl. It
+// never creates an admin. At most max guests with a live session exist at once
+// (max <= 0 means no guests at all), and nothing is created before the admin
+// account exists.
+func (s *Service) CreateGuest(ctx context.Context, ttl time.Duration, max int) (*User, string, *Session, error) {
+	suffix, err := randToken(6)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	u := &User{ID: uuid.NewString(), Username: "guest-" + strings.ToLower(hex.EncodeToString([]byte(suffix)))[:10],
+		Role: RoleUser, Guest: true, CreatedAt: s.now()}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	defer tx.Rollback()
+	// One statement checks "an admin exists" and "there is room", so two clicks
+	// racing for the last place cannot both win.
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO users(id, username, password_hash, role, guest, created_at)
+		 SELECT ?, ?, ?, ?, 1, ?
+		 WHERE EXISTS (SELECT 1 FROM users WHERE guest = 0)
+		   AND (SELECT COUNT(*) FROM users u WHERE u.guest = 1
+		        AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?)) < ?`,
+		u.ID, u.Username, guestHash, u.Role, u.CreatedAt.Unix(), s.now().Unix(), max)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, "", nil, ErrGuestsFull
+	}
+	tok, sess, err := s.createSession(ctx, tx, u.ID, ttl)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, "", nil, err
+	}
+	return u, tok, sess, nil
+}
+
+// PurgeGuests deletes guests that have no live session left (their sessions,
+// devices and so on go with them) and returns their IDs so the caller can
+// delete their files.
+func (s *Service) PurgeGuests(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id FROM users u WHERE u.guest = 1
+		 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?)`, s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND guest = 1`, id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
 }

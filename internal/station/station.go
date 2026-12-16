@@ -53,6 +53,9 @@ type Config struct {
 	PublicURL          string
 	SecureCookies      bool
 	AllowPublicClients bool
+	// Demo enables the Board's "Try the demo" button (guest sessions without an
+	// account). Off unless WAYSTATION_DEMO is set.
+	Demo bool
 	// BasePath publishes the Board and control endpoint under a URL prefix such as
 	// "/waystation" (requests without the prefix still work, for LAN use).
 	BasePath string
@@ -209,7 +212,7 @@ func Start(ctx context.Context, cfg Config) (*Station, error) {
 		Lockers: lk, MaxUploadBytes: cfg.MaxUploadBytes, TLS: s.tls,
 		Accounts: acc, Devices: s.devices, Tickets: tk, Control: s.control, Keys: s.keys,
 		OnChange: s.changed, Relayed: s.relayedDevices, Probe: s.probeDevice, SecureCookies: cfg.SecureCookies, AllowPublicClients: cfg.AllowPublicClients,
-		ClientIPHeader: cfg.ClientIPHeader, TrustedProxies: cfg.TrustedProxies, BasePath: cfg.BasePath,
+		ClientIPHeader: cfg.ClientIPHeader, TrustedProxies: cfg.TrustedProxies, BasePath: cfg.BasePath, Demo: cfg.Demo,
 		Static: cfg.Static, Log: s.log, BoardTLSURL: boardTLSURL(s.tls != nil, cfg.TLSAddr, s.devices.StationIP().String()),
 		ControlURL: func(r *http.Request) string {
 			if cfg.PublicURL != "" {

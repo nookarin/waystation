@@ -128,6 +128,7 @@ func main() {
 		PublicURL:          os.Getenv("WAYSTATION_PUBLIC_URL"),
 		SecureCookies:      envBool("WAYSTATION_SECURE_COOKIES"),
 		AllowPublicClients: envBool("WAYSTATION_ALLOW_PUBLIC_CLIENTS"),
+		Demo:               envBool("WAYSTATION_DEMO"),
 		BasePath:           netutil.CleanBasePath(os.Getenv("WAYSTATION_BASE_PATH")),
 		ClientIPHeader:     os.Getenv("WAYSTATION_CLIENT_IP_HEADER"),
 		TrustedProxies:     trusted,

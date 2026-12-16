@@ -337,3 +337,74 @@ func TestLockoutIsPerClientAddress(t *testing.T) {
 		t.Fatalf("admin from another address must still log in: %v", err)
 	}
 }
+
+func TestGuestsNeedAnAdminAndAreCapped(t *testing.T) {
+	svc, _ := newSvc(t)
+	ctx := context.Background()
+	if _, _, _, err := svc.CreateGuest(ctx, time.Hour, 5); !errors.Is(err, ErrGuestsFull) {
+		t.Fatalf("guest before setup: %v, want refusal", err)
+	}
+	if _, err := svc.Setup(ctx, "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := svc.CreateGuest(ctx, time.Hour, 0); !errors.Is(err, ErrGuestsFull) {
+		t.Fatalf("guest with a cap of 0: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		u, tok, _, err := svc.CreateGuest(ctx, time.Hour, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !u.Guest || u.IsAdmin() || u.Role != RoleUser {
+			t.Fatalf("bad guest %+v", u)
+		}
+		if _, got, err := svc.LookupSession(ctx, tok); err != nil || !got.Guest {
+			t.Fatalf("session lookup lost the guest flag: %v %+v", err, got)
+		}
+	}
+	if _, _, _, err := svc.CreateGuest(ctx, time.Hour, 3); !errors.Is(err, ErrGuestsFull) {
+		t.Fatalf("fourth guest: %v, want ErrGuestsFull", err)
+	}
+	users, _ := svc.ListUsers(ctx)
+	if len(users) != 1 || users[0].Username != "admin" {
+		t.Fatalf("guests leaked into ListUsers: %+v", users)
+	}
+}
+
+func TestGuestCannotAuthenticate(t *testing.T) {
+	svc, _ := newSvc(t)
+	ctx := context.Background()
+	svc.Setup(ctx, "admin", "correct horse battery")
+	u, _, _, err := svc.CreateGuest(ctx, time.Hour, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pw := range []string{"", "!", "correct horse battery", u.Username} {
+		if _, err := svc.Authenticate(ctx, "198.51.100.1", u.Username, pw); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("guest authenticated with %q: %v", pw, err)
+		}
+	}
+}
+
+func TestPurgeGuestsRemovesOnlyExpiredGuests(t *testing.T) {
+	svc, _ := newSvc(t)
+	ctx := context.Background()
+	svc.Setup(ctx, "admin", "correct horse battery")
+	short, _, _, _ := svc.CreateGuest(ctx, time.Minute, 5)
+	long, _, _, _ := svc.CreateGuest(ctx, 2*time.Hour, 5)
+	if ids, err := svc.PurgeGuests(ctx); err != nil || len(ids) != 0 {
+		t.Fatalf("early purge: %v %v", ids, err)
+	}
+	base := svc.now
+	svc.now = func() time.Time { return base().Add(10 * time.Minute) }
+	ids, err := svc.PurgeGuests(ctx)
+	if err != nil || len(ids) != 1 || ids[0] != short.ID {
+		t.Fatalf("purge removed %v (err %v), want only %s", ids, err, short.ID)
+	}
+	if _, err := svc.GetUser(ctx, long.ID); err != nil {
+		t.Fatalf("live guest removed: %v", err)
+	}
+	if need, _ := svc.NeedsSetup(ctx); need {
+		t.Fatal("purging guests made the install look un-set-up")
+	}
+}

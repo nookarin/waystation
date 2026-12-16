@@ -366,6 +366,14 @@ type Usage struct {
 // Scan walks the user's locker and records its size, treating disk as the
 // source of truth: files added or removed outside Waystation are picked up here.
 func (s *Service) Scan(ctx context.Context, userID string) (Usage, error) {
+	// A locker that does not exist is empty. Do not create it here: a rescan that
+	// was queued before a user was deleted (a demo guest expiring) must not bring
+	// the directory back or record usage for a user that is gone.
+	if validID(userID) {
+		if _, err := os.Stat(filepath.Join(s.dir, userID)); errors.Is(err, fs.ErrNotExist) {
+			return Usage{ScannedAt: s.now()}, nil
+		}
+	}
 	l, err := s.Open(userID)
 	if err != nil {
 		return Usage{}, err
@@ -534,4 +542,13 @@ func (s *Service) RunScanner(ctx context.Context, interval time.Duration) {
 			}
 		}
 	}()
+}
+
+// RemoveUser deletes a user's whole locker directory. It is used when a demo
+// guest expires; userID must be the immutable user ID.
+func (s *Service) RemoveUser(userID string) error {
+	if !validID(userID) {
+		return ErrBadPath
+	}
+	return os.RemoveAll(filepath.Join(s.dir, userID))
 }

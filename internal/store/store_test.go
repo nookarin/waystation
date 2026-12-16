@@ -79,11 +79,12 @@ func TestReopenIsIdempotentAndKeepsData(t *testing.T) {
 	}
 }
 
-// undoLatestMigration reverts the schema changes of the newest migration (update
-// this when a newer one is added), leaving a database that looks one version old.
+// undoLatestMigration reverts the schema changes of migrations 003 and 004 (update
+// this when a newer one is added), leaving a database as it was at migration 002.
 func undoLatestMigration(t *testing.T, st *Store) {
 	t.Helper()
 	for _, q := range []string{
+		`ALTER TABLE users DROP COLUMN guest`, // migration 004
 		`DROP INDEX devices_user`,
 		`DROP INDEX tickets_expires`,
 		`ALTER TABLE devices DROP COLUMN key_expires_at`,
@@ -105,7 +106,7 @@ func TestDeviceExpiryMigrationBackfills(t *testing.T) {
 		t.Fatal(err)
 	}
 	undoLatestMigration(t, st)
-	if _, err := st.DB.Exec(`DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)`); err != nil {
+	if _, err := st.DB.Exec(`DELETE FROM schema_migrations WHERE version >= 3`); err != nil {
 		t.Fatal(err)
 	}
 	ins := `INSERT INTO devices(id, user_id, name, wg_public, sign_public, mesh_ip, created_at, revoked_at) VALUES (?, 'u1', ?, ?, ?, ?, ?, ?)`
@@ -145,7 +146,7 @@ func TestPendingMigrationMakesBackup(t *testing.T) {
 	st, _ := Open(path)
 	st.SetSetting(context.Background(), "precious", "data")
 	// Simulate an older install: forget that the latest migration was applied.
-	if _, err := st.DB.Exec(`DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)`); err != nil {
+	if _, err := st.DB.Exec(`DELETE FROM schema_migrations WHERE version >= 3`); err != nil {
 		t.Fatal(err)
 	}
 	undoLatestMigration(t, st)
@@ -162,5 +163,35 @@ func TestPendingMigrationMakesBackup(t *testing.T) {
 	}
 	if fi, err := os.Stat(matches[0]); err != nil || fi.Size() == 0 {
 		t.Fatalf("backup is empty: %v", err)
+	}
+}
+
+// Migration 004 adds users.guest. Existing accounts keep working and are not guests.
+func TestGuestMigrationKeepsExistingUsers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	st, _ := Open(path)
+	if _, err := st.DB.Exec(`INSERT INTO users(id, username, password_hash, role, created_at) VALUES ('u1','alice','x','admin',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`ALTER TABLE users DROP COLUMN guest`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`DELETE FROM schema_migrations WHERE version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	st2, err := Open(path)
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	defer st2.Close()
+	var role string
+	var guest int
+	if err := st2.DB.QueryRow(`SELECT role, guest FROM users WHERE id = 'u1'`).Scan(&role, &guest); err != nil {
+		t.Fatal(err)
+	}
+	if role != "admin" || guest != 0 {
+		t.Fatalf("existing user changed by the migration: role=%q guest=%d", role, guest)
 	}
 }

@@ -62,8 +62,11 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// BasePath is the URL prefix the Board is published under (cookie scope).
 	BasePath string
-	Static   fs.FS
-	Log      *slog.Logger
+	// Demo turns on the "Try the demo" button: one click gives a limited guest
+	// session with no account. Off by default; see demo.go (REF-4, REF-8).
+	Demo   bool
+	Static fs.FS
+	Log    *slog.Logger
 }
 
 // Board is the dashboard HTTP handler.
@@ -81,6 +84,7 @@ type Board struct {
 	ipLimiter    *accounts.Limiter
 	setupLimiter *accounts.Limiter
 	testLimiter  *accounts.Limiter
+	guestLimiter *accounts.Limiter // demo sessions started per client address
 }
 
 // New builds a Board. If no account exists yet it generates the one-time
@@ -96,6 +100,7 @@ func New(ctx context.Context, cfg Config) (*Board, error) {
 		ipLimiter:    accounts.NewLimiter(30, time.Minute),
 		setupLimiter: accounts.NewLimiter(10, 15*time.Minute),
 		testLimiter:  accounts.NewLimiter(20, time.Minute),
+		guestLimiter: accounts.NewLimiter(demoStartsPerHour, time.Hour),
 	}
 	need, err := cfg.Accounts.NeedsSetup(ctx)
 	if err != nil {
@@ -109,6 +114,10 @@ func New(ctx context.Context, cfg Config) (*Board, error) {
 		b.setupCode = code
 		b.log.Warn("FIRST-RUN SETUP: open the Departures Board and enter this one-time code to create the admin account",
 			"setup_code", code)
+	}
+	if cfg.Demo {
+		b.log.Warn("DEMO MODE is on: anyone who can reach the Board can open a limited guest session without an account")
+		go b.runGuestPurge(ctx)
 	}
 	return b, nil
 }
@@ -143,7 +152,10 @@ func (b *Board) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", b.pre(b.handleSetup))
 	mux.HandleFunc("POST /api/register", b.pre(b.handleRegister))
 	mux.HandleFunc("POST /api/login", b.pre(b.handleLogin))
-	mux.HandleFunc("POST /api/logout", b.auth(false, b.handleLogout))
+	if b.cfg.Demo {
+		mux.HandleFunc("POST /api/demo", b.pre(b.handleDemo))
+	}
+	mux.HandleFunc("POST /api/logout", b.authGuest(b.handleLogout))
 	mux.HandleFunc("POST /api/tickets", b.auth(false, b.handleTicket))
 	mux.HandleFunc("GET /api/devices", b.auth(false, b.handleDevices))
 	mux.HandleFunc("PATCH /api/devices/{id}", b.auth(false, b.handleDeviceRename))
@@ -292,20 +304,36 @@ func (b *Board) pre(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // auth wraps endpoints that need a session; admin additionally needs the admin role.
+// Demo guests are refused: an endpoint is closed to them unless it is wrapped
+// with authGuest or authRawGuest (REF-8).
 func (b *Board) auth(admin bool, h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
-	return b.authWith(admin, true, h)
+	return b.authWith(admin, true, false, h)
 }
 
 // authRaw is auth for endpoints with non-JSON bodies (file uploads).
 func (b *Board) authRaw(h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
-	return b.authWith(false, false, h)
+	return b.authWith(false, false, false, h)
 }
 
-func (b *Board) authWith(admin, jsonOnly bool, h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
+// authGuest is auth for the few endpoints a demo guest may use.
+func (b *Board) authGuest(h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
+	return b.authWith(false, true, true, h)
+}
+
+// authRawGuest is authRaw for the few upload endpoints a demo guest may use.
+func (b *Board) authRawGuest(h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
+	return b.authWith(false, false, true, h)
+}
+
+func (b *Board) authWith(admin, jsonOnly, guestOK bool, h func(http.ResponseWriter, *http.Request, *authCtx)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a := b.sessionFrom(r)
 		if a == nil {
 			writeErr(w, http.StatusUnauthorized, "not signed in")
+			return
+		}
+		if a.User.Guest && (!guestOK || admin) {
+			writeErr(w, http.StatusForbidden, "not available in the demo")
 			return
 		}
 		if unsafeMethod(r.Method) {

@@ -94,6 +94,7 @@ when the Station looks like it is on a bridge network.
 | Departures Board (React): devices, Lockers, users, settings; reachable on the LAN and inside the mesh | Done |
 | Lockers: file browser, resumable uploads (tus), WebDAV, `way lockers mount` (rclone), disk reconciliation | Done (not yet tried on a Synology) |
 | Whistle (Wake-on-LAN) from the Board and `way whistle` | Done (needs host networking) |
+| **Try the demo** button: a limited guest session with no account (`WAYSTATION_DEMO=true`, off by default) | Done; see [Demo mode](#demo-mode) |
 | HTTPS with a Station-generated local CA | Done |
 | TOTP, passkeys, device key expiry, admin approval | Planned |
 | Lockers sharing, trash, quotas | Planned |
@@ -123,6 +124,23 @@ when the Station looks like it is on a bridge network.
 - All input parsers are fuzzed (`make fuzz`).
 
 Report vulnerabilities privately to the repository owner rather than in a public issue.
+
+## Demo mode
+
+For a public showcase instance, set `WAYSTATION_DEMO=true`. The sign-in page then shows **Try the demo**, which opens a
+throwaway guest session with no username or password. It is a deliberate hole in sign-in, so it is tightly limited:
+
+- Off unless the variable is set, and unavailable until the admin account exists.
+- A guest is never an admin and has no password (password and WebDAV sign-in always refuse it).
+- Routes are closed to guests by default. A guest can use only Lockers: list, download, delete, move, new folder and
+  small uploads (2 MB per file, 10 MB and 100 entries in total). Devices, tickets, users, invites, settings, rescans and
+  resumable uploads return 403.
+- Each guest has its own empty locker. Guests and their files are deleted 2 hours after they start.
+- At most 25 live guests at once, and 5 new guests per client address per hour.
+
+The Board still refuses non-private clients unless `WAYSTATION_ALLOW_PUBLIC_CLIENTS=true`, so a public demo needs that
+too (see [Publishing under a URL prefix](#publishing-under-a-url-prefix-reverse-proxy--cloudflare-tunnel)).
+Guest starts are written to the server log; there is no audit log yet.
 
 ## Development
 
@@ -170,6 +188,7 @@ docker compose -f compose.yaml -f compose.public.yaml up -d
 | `WAYSTATION_PUBLIC_URL=https://nookarin.dev/waystation` | Embedded in tickets. Riders append `/control/v1/...`. |
 | `WAYSTATION_SECURE_COOKIES=true` | Required when TLS ends at the proxy. Applies to requests that arrive through the prefix; plain LAN requests to `http://nas:18080/` get a normal (non-Secure, path `/`) cookie so you can still sign in there. |
 | `WAYSTATION_ALLOW_PUBLIC_CLIENTS=true` | Lifts the LAN-only rule on the Board. **This puts the login page on the internet.** First-run setup stays LAN-only (see below). |
+| `WAYSTATION_DEMO=true` | Adds a **Try the demo** button to the sign-in page: one click gives a throwaway guest session with no account. Off by default. A guest is never an admin, sees only Lockers (2 MB per file, 10 MB and 100 entries in total), cannot use Devices, tickets, users or settings, and is deleted with its files after 2 hours. At most 25 guests exist at once, and one client address can start 5 per hour. Needs the admin account to exist. |
 | `WAYSTATION_CLIENT_IP_HEADER=CF-Connecting-IP` | Real client address for rate limits. |
 | `WAYSTATION_TRUSTED_PROXIES=172.18.0.2/32` | **Must be set** when the header is. Only these peers may set it (default: loopback only). Use the single address of your `cloudflared` container (a `/32`): `docker inspect <cloudflared-container> --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'`. Without it, the header is ignored and every internet client shares one rate-limit bucket. |
 

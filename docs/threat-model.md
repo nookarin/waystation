@@ -77,6 +77,22 @@ Update this file in the same change as any change to the trust boundaries below.
 | CSRF / XSS on the Board | Origin and Fetch-Metadata checks, CSRF token, strict CSP, downloads as attachments with `nosniff`. |
 | Database or key theft from disk | Keys and backups are mode 0600. The image is `distroless/static:nonroot`, and the compose files never mount the Docker socket or run privileged. The Station also runs with `read_only: true`, all capabilities dropped and `no-new-privileges` (tested with `docker run`), but the compose files do not set those yet. **Residual:** an attacker with the data volume has the Station keys and the database. |
 
+### Demo mode (`WAYSTATION_DEMO`, REF-4 and REF-8)
+
+"Try the demo" lets anyone who can reach the Board start a guest session without an account. It is off by default.
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A guest reaches admin or device features | Every route is closed to guests unless wrapped in `authGuest`/`authRawGuest`; a route marked admin-only refuses guests even if also marked guest-allowed. The guest role is checked on the server, not in the UI. | `TestGuestCannotReachClosedRoutes`, `TestGuestAllowFlagNeverOpensAdminRoutes` |
+| A guest signs in with a password, or gets one | Guest accounts store an invalid hash, `Authenticate` refuses them (login and WebDAV share it), and an admin password reset on a guest fails. | `TestGuestCannotSignInWithAPassword`, `TestGuestCannotAuthenticate` |
+| Guests fill the disk | 2 MB per file, 10 MB and 100 entries per guest, checked against a fresh disk scan under a lock; no resumable uploads. | `TestGuestLockersAreSmallAndCapped`, `TestGuestFolderCountIsCapped` |
+| Guests exhaust the Station or crowd out others | At most 25 live guests (checked in the same SQL statement that creates one), 5 starts per client address per hour, sessions and files deleted after 2 hours. | `TestGuestsAreSeparatedAndCapped`, `TestDemoStartsAreRateLimitedPerClient`, `TestExpiredGuestsAndTheirFilesAreRemoved` |
+| One visitor sees another's files | Each guest has its own locker keyed by its user ID. | `TestGuestsAreSeparatedAndCapped` |
+| A guest blocks first-run setup or the demo opens before setup | Guests are not counted when checking whether setup is needed, and the demo refuses to start until the admin exists. | `TestDemoNeedsAnAdminFirst` |
+| A guest learns about the network | The state response omits the control URL, CA fingerprint and Whistle details for guests. | `TestDemoStartsALimitedGuest` |
+
+**Residual:** a public demo puts a sign-in page on the internet (it needs `WAYSTATION_ALLOW_PUBLIC_CLIENTS`). The per-client limit depends on a correct client address (`WAYSTATION_CLIENT_IP_HEADER` with `WAYSTATION_TRUSTED_PROXIES`); behind a proxy without them, all visitors share one limit. Guest starts are only logged; there is no audit log yet.
+
 ## Not defended against
 
 - A compromised Station (it signs the netmap and holds the relay). Mitigations planned: device-signed enrolment, admin approval (DEV-6).

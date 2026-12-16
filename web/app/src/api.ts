@@ -9,6 +9,8 @@ export interface User {
   role: Role;
   email?: string;
   disabled: boolean;
+  /** A throwaway demo account made by "Try the demo". Never an admin. */
+  guest?: boolean;
   created_at: string;
 }
 
@@ -20,6 +22,8 @@ export interface State {
   control_url?: string;
   whistle?: { available: boolean; reason?: string };
   lockers: boolean;
+  /** True when the sign-in page should offer "Try the demo". */
+  demo?: boolean;
   /** False when the Station runs with device key expiry switched off. */
   key_expiry?: boolean;
   ca_fingerprint?: string;

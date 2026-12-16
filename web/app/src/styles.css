@@ -72,3 +72,6 @@ progress { width: 140px; }
 
 .qr { margin: 0.75rem 0; }
 .qr img { display: block; background: #fff; padding: 8px; border-radius: 8px; image-rendering: pixelated; }
+
+.demo { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); text-align: center; }
+.demo p { margin: 0 0 8px; }

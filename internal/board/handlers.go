@@ -24,6 +24,8 @@ type stateResp struct {
 	// Whistle tells the dashboard whether Wake-on-LAN can work (UI-5).
 	Whistle *whistleState `json:"whistle,omitempty"`
 	Lockers bool          `json:"lockers"`
+	// Demo is true when the sign-in page should offer "Try the demo".
+	Demo bool `json:"demo,omitempty"`
 	// KeyExpiry is false when the Station runs with device key expiry switched
 	// off, so the dashboard can hide the renew and expiry controls (DEV-5).
 	KeyExpiry bool `json:"key_expiry"`
@@ -48,7 +50,7 @@ func (b *Board) handleState(w http.ResponseWriter, r *http.Request) {
 		b.accountErr(w, err)
 		return
 	}
-	resp := stateResp{SetupRequired: need, Registration: mode}
+	resp := stateResp{SetupRequired: need, Registration: mode, Demo: b.cfg.Demo && !need}
 	if need {
 		resp.Registration = accounts.RegClosed
 		if !b.localOnly(r) {
@@ -59,13 +61,16 @@ func (b *Board) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	if a := b.sessionFrom(r); a != nil {
 		resp.User, resp.CSRF = a.User, a.Sess.CSRF
-		resp.ControlURL = b.cfg.ControlURL(r)
-		ok, why := whistle.Available()
-		resp.Whistle = &whistleState{Available: ok, Reason: why}
 		resp.Lockers = b.cfg.Lockers != nil
-		resp.KeyExpiry = b.cfg.Devices.KeyLifetime() > 0
-		if b.cfg.TLS != nil {
-			resp.CAFingerprint = b.cfg.TLS.Fingerprint()
+		// A demo guest gets nothing about the Station's network or certificate.
+		if !a.User.Guest {
+			resp.ControlURL = b.cfg.ControlURL(r)
+			ok, why := whistle.Available()
+			resp.Whistle = &whistleState{Available: ok, Reason: why}
+			resp.KeyExpiry = b.cfg.Devices.KeyLifetime() > 0
+			if b.cfg.TLS != nil {
+				resp.CAFingerprint = b.cfg.TLS.Fingerprint()
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

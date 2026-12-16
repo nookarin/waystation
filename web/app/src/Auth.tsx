@@ -44,13 +44,14 @@ export function SetupPage() {
   );
 }
 
-export function AuthPage({ mode }: { mode: RegistrationMode }) {
+export function AuthPage({ mode, demo = false }: { mode: RegistrationMode; demo?: boolean }) {
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [invite, setInvite] = useState('');
   const login = useAuthMutation('login', () => ({ username, password }));
   const register = useAuthMutation('register', () => ({ username, password, invite_code: invite }));
+  const tryDemo = useAuthMutation('demo', () => undefined);
   const canRegister = mode !== 'closed';
   const m = tab === 'login' ? login : register;
   const submit = (e: FormEvent) => { e.preventDefault(); m.mutate(); };
@@ -72,6 +73,15 @@ export function AuthPage({ mode }: { mode: RegistrationMode }) {
         <button type="submit" disabled={m.isPending}>{tab === 'login' ? 'Sign in' : 'Create account'}</button>
         {m.isError && <p className="error" role="alert">{m.error.message}</p>}
       </form>
+      {demo && (
+        <div className="demo">
+          <p className="muted small">Just looking? No account needed.</p>
+          <button type="button" className="ghost" disabled={tryDemo.isPending} onClick={() => tryDemo.mutate()}>
+            Try the demo
+          </button>
+          {tryDemo.isError && <p className="error" role="alert">{tryDemo.error.message}</p>}
+        </div>
+      )}
     </section>
   );
 }

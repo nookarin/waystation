@@ -30,7 +30,7 @@ export function App() {
   if (state.isError) return <p className="center error" role="alert">Cannot reach the Station: {state.error.message}</p>;
   const s = state.data;
   if (s.setup_required) return <SetupPage />;
-  if (!s.user) return <AuthPage mode={s.registration_mode} />;
+  if (!s.user) return <AuthPage mode={s.registration_mode} demo={s.demo} />;
   return <Shell state={s} />;
 }
 
@@ -39,18 +39,19 @@ function Shell({ state }: { state: State }) {
   const qc = useQueryClient();
   const user = state.user!;
   const admin = user.role === 'admin';
+  const guest = !!user.guest;
   const logout = useMutation({
     mutationFn: () => api('POST', 'logout'),
     onSuccess: () => { setCsrf(undefined); qc.clear(); void qc.invalidateQueries({ queryKey: ['state'] }); },
   });
   const tabs: [Tab, string, boolean][] = [
-    ['devices', 'Devices', true],
+    ['devices', 'Devices', !guest],
     ['lockers', 'Lockers', state.lockers],
     ['routes', 'Routes', admin],
     ['users', 'Users', admin],
     ['settings', 'Settings', admin],
   ];
-  const active = tabs.find(([t, , show]) => t === tab && show)?.[0] ?? 'devices';
+  const active = tabs.find(([t, , show]) => t === tab && show)?.[0] ?? tabs.find(([, , show]) => show)?.[0] ?? 'devices';
   return (
     <>
       <header className="bar">
@@ -61,12 +62,17 @@ function Shell({ state }: { state: State }) {
               onClick={(e) => { e.preventDefault(); go(t); }}>{label}</a>
           ))}
         </nav>
-        <span className="who">{user.username}{admin ? ' (admin)' : ''}</span>
+        <span className="who">{guest ? 'Demo guest' : user.username}{admin ? ' (admin)' : ''}</span>
         <button className="ghost" onClick={() => logout.mutate()}>Sign out</button>
       </header>
       <main>
+        {guest && (
+          <p className="warn" role="status">
+            You are in the demo. Files here are limited in size and are deleted after a couple of hours.
+          </p>
+        )}
         {active === 'devices' && <DevicesPage state={state} />}
-        {active === 'lockers' && <LockersPage />}
+        {active === 'lockers' && <LockersPage guest={guest} />}
         {active === 'routes' && <RoutesPage />}
         {active === 'users' && <UsersPage />}
         {active === 'settings' && <SettingsPage state={state} />}

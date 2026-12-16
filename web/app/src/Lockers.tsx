@@ -7,7 +7,7 @@ import { api, formatBytes, getCsrf, joinPath, parentPath, qs, type Listing } fro
 interface Progress { name: string; done: number; total: number; error?: string }
 
 /** Resumable uploads (tus) through Uppy. Chunks stay under common proxy body limits. */
-function useUploader(onDone: () => void) {
+function useUploader(onDone: () => void, guest: boolean) {
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
@@ -32,6 +32,23 @@ function useUploader(onDone: () => void) {
   }, [uppy]);
   const add = useCallback((files: FileList | File[], dir: string) => {
     for (const file of Array.from(files)) {
+      if (guest) {
+        // Demo guests upload small files in one request (no resumable uploads).
+        const id = `${file.name}-${Date.now()}`;
+        setProgress((cur) => ({ ...cur, [id]: { name: file.name, done: 0, total: file.size } }));
+        fetch('api/lockers/files?' + qs({ path: joinPath(dir, file.name) }), {
+          method: 'PUT', credentials: 'same-origin', body: file,
+          headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': getCsrf() },
+        }).then(async (res) => {
+          if (!res.ok) {
+            const msg = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText;
+            throw new Error(msg);
+          }
+          setProgress((cur) => ({ ...cur, [id]: { ...cur[id]!, done: file.size } }));
+          onDoneRef.current();
+        }).catch((e: Error) => setProgress((cur) => ({ ...cur, [id]: { ...cur[id]!, error: e.message } })));
+        continue;
+      }
       try {
         const id = uppy.addFile({ source: 'board', name: file.name, type: file.type, data: file, meta: { path: joinPath(dir, file.name) } });
         setProgress((cur) => ({ ...cur, [id]: { name: file.name, done: 0, total: file.size } }));
@@ -39,12 +56,12 @@ function useUploader(onDone: () => void) {
         setProgress((cur) => ({ ...cur, [file.name]: { name: file.name, done: 0, total: file.size, error: (e as Error).message } }));
       }
     }
-  }, [uppy]);
+  }, [uppy, guest]);
   const clear = () => { uppy.cancelAll(); setProgress({}); };
   return { progress, add, clear };
 }
 
-export function LockersPage() {
+export function LockersPage({ guest = false }: { guest?: boolean }) {
   const [dir, setDir] = useState('/');
   const qc = useQueryClient();
   const listing = useQuery({
@@ -52,7 +69,7 @@ export function LockersPage() {
     queryFn: () => api<Listing>('GET', 'lockers/files?' + qs({ path: dir })),
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ['lockers'] });
-  const up = useUploader(refresh);
+  const up = useUploader(refresh, guest);
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
 
@@ -96,10 +113,13 @@ export function LockersPage() {
         <button onClick={() => input.current?.click()}>Upload files</button>
         <input ref={input} type="file" multiple hidden onChange={(e) => { if (e.target.files) up.add(e.target.files, dir); e.target.value = ''; }} />
         <button className="ghost" onClick={() => { const n = window.prompt('Folder name'); if (n) mkdir.mutate(n); }}>New folder</button>
-        <button className="ghost" onClick={() => rescan.mutate()} title="Pick up files changed outside Waystation">Rescan</button>
+        {!guest && <button className="ghost" onClick={() => rescan.mutate()} title="Pick up files changed outside Waystation">Rescan</button>}
         {dir !== '/' && <button className="ghost" onClick={() => setDir(parentPath(dir))}>Up</button>}
       </div>
-      <p className="muted small">Drop files here to upload. Large uploads resume if the connection drops.</p>
+      <p className="muted small">
+        {guest ? 'Drop small files here to upload (up to 2 MB each, 10 MB in total).'
+          : 'Drop files here to upload. Large uploads resume if the connection drops.'}
+      </p>
       {err && <p className="error" role="alert">{err.message}</p>}
 
       {transfers.length > 0 && (

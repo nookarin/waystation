@@ -26,6 +26,7 @@ const (
 )
 
 type lockerState struct {
+	guestMu sync.Mutex // serialises demo-guest uploads (quota check and write)
 	mu      sync.Mutex
 	tus     map[string]*handler.Handler // one tus handler per user, staging inside their locker
 	pending map[string]bool             // users with a debounced rescan queued
@@ -33,12 +34,14 @@ type lockerState struct {
 
 func (b *Board) lockerRoutes(mux *http.ServeMux) {
 	b.lk = &lockerState{tus: map[string]*handler.Handler{}, pending: map[string]bool{}}
-	mux.HandleFunc("GET /api/lockers/files", b.auth(false, b.lockerList))
-	mux.HandleFunc("GET /api/lockers/download", b.auth(false, b.lockerDownload))
-	mux.HandleFunc("PUT /api/lockers/files", b.authRaw(b.lockerPut))
-	mux.HandleFunc("DELETE /api/lockers/files", b.auth(false, b.lockerDelete))
-	mux.HandleFunc("POST /api/lockers/folders", b.auth(false, b.lockerMkdir))
-	mux.HandleFunc("POST /api/lockers/move", b.auth(false, b.lockerMove))
+	// Demo guests may use these six (small files only, see guestRoom); everything
+	// else here, including resumable uploads and rescans, is closed to them.
+	mux.HandleFunc("GET /api/lockers/files", b.authGuest(b.lockerList))
+	mux.HandleFunc("GET /api/lockers/download", b.authGuest(b.lockerDownload))
+	mux.HandleFunc("PUT /api/lockers/files", b.authRawGuest(b.lockerPut))
+	mux.HandleFunc("DELETE /api/lockers/files", b.authGuest(b.lockerDelete))
+	mux.HandleFunc("POST /api/lockers/folders", b.authGuest(b.lockerMkdir))
+	mux.HandleFunc("POST /api/lockers/move", b.authGuest(b.lockerMove))
 	mux.HandleFunc("POST /api/lockers/rescan", b.auth(false, b.lockerRescan))
 	// Resumable uploads (tus). Both spellings: tus clients POST to the endpoint as given.
 	mux.HandleFunc(uploadsAPI, b.authRaw(b.lockerTus))
@@ -118,13 +121,23 @@ func (b *Board) lockerDownload(w http.ResponseWriter, r *http.Request, a *authCt
 }
 
 func (b *Board) lockerPut(w http.ResponseWriter, r *http.Request, a *authCtx) {
+	limit := int64(maxSimpleUpload)
+	if a.User.Guest {
+		// One guest upload at a time, so concurrent requests cannot add up past the quota.
+		b.lk.guestMu.Lock()
+		defer b.lk.guestMu.Unlock()
+		var ok bool
+		if limit, ok = b.guestRoom(w, r, a, true); !ok {
+			return
+		}
+	}
 	l := b.own(w, a)
 	if l == nil {
 		return
 	}
 	defer l.Close()
-	body := http.MaxBytesReader(w, r.Body, maxSimpleUpload)
-	n, err := l.Write(r.URL.Query().Get("path"), body, maxSimpleUpload)
+	body := http.MaxBytesReader(w, r.Body, limit)
+	n, err := l.Write(r.URL.Query().Get("path"), body, limit)
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
@@ -157,6 +170,13 @@ func (b *Board) lockerMkdir(w http.ResponseWriter, r *http.Request, a *authCtx) 
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if a.User.Guest {
+		b.lk.guestMu.Lock()
+		defer b.lk.guestMu.Unlock()
+		if _, ok := b.guestRoom(w, r, a, false); !ok {
+			return
+		}
 	}
 	l := b.own(w, a)
 	if l == nil {
