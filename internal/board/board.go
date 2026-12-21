@@ -64,6 +64,8 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// BasePath is the URL prefix the Board is published under (cookie scope).
 	BasePath string
+	// Version is the Station's release, shown in Settings so an update can be confirmed.
+	Version string
 	// Demo turns on the "Try the demo" button: one click gives a limited guest
 	// session with no account. Off by default; see demo.go (REF-4, REF-8).
 	Demo bool

@@ -141,6 +141,7 @@ func main() {
 		RelayBytesPerSec:   envInt("WAYSTATION_RELAY_RATE_KB", 0) << 10,
 		WGEndpoint:         os.Getenv("WAYSTATION_WG_ENDPOINT"),
 		MaxUploadBytes:     int64(envInt("WAYSTATION_MAX_UPLOAD_MB", 0)) << 20,
+		Version:            version,
 		Static:             web.Dist(),
 		Log:                log,
 	})

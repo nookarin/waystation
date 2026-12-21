@@ -33,6 +33,8 @@ export interface State {
   /** False when the Station runs with device key expiry switched off. */
   key_expiry?: boolean;
   ca_fingerprint?: string;
+  /** The Station's release, e.g. "0.4.0" ("dev" for a local build). */
+  version?: string;
 }
 
 export interface AIProvider {

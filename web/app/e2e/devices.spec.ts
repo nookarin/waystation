@@ -97,3 +97,11 @@ test('revoking asks for confirmation and then deletes the device', async ({ page
 
   await expect.poll(() => deleted).toBe(true);
 });
+
+test('Settings shows the Station version so an update can be confirmed', async ({ page }) => {
+  await page.route('**/api/state', (route) => json(route, { ...signedIn, version: '0.4.0' }));
+  await page.route('**/api/devices', (route) => json(route, []));
+  await page.goto('/#/settings');
+  await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
+  await expect(page.getByTestId('station-version')).toHaveText('0.4.0');
+});

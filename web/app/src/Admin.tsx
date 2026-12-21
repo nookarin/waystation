@@ -63,6 +63,13 @@ export function SettingsPage({ state }: { state: State }) {
   return (
     <>
       <section className="card">
+        <h2>About</h2>
+        <p>Station version: <strong data-testid="station-version">{state.version || 'unknown'}</strong></p>
+        <p className="small muted">The dashboard is built into the Station, so this is also the version of the page you are looking at.
+          After an update, recreate the container (not just restart it), then refresh with Ctrl+Shift+R.</p>
+      </section>
+
+      <section className="card">
         <h2>Registration</h2>
         <div className="radios" role="radiogroup" aria-label="Registration mode">
           {MODES.map(([m, label, help]) => (

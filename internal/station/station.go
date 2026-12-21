@@ -89,6 +89,8 @@ type Config struct {
 	// DeviceKeyLifetime is how long device keys last from enrollment or renewal
 	// (DEV-5). Zero uses the default (180 days); negative means they never expire.
 	DeviceKeyLifetime time.Duration
+	// Version is the release shown in the dashboard's Settings ("dev" for local builds).
+	Version string
 	// ExpirySweep is how often the Station looks for devices whose keys just
 	// expired (default 30s).
 	ExpirySweep time.Duration
@@ -209,7 +211,7 @@ func Start(ctx context.Context, cfg Config) (*Station, error) {
 	}
 	lk.RunScanner(ctx, 10*time.Minute) // LCK-13: disk is the source of truth
 	s.board, err = board.New(ctx, board.Config{
-		Lockers: lk, MaxUploadBytes: cfg.MaxUploadBytes, TLS: s.tls,
+		Lockers: lk, Version: cfg.Version, MaxUploadBytes: cfg.MaxUploadBytes, TLS: s.tls,
 		Accounts: acc, Devices: s.devices, Tickets: tk, Control: s.control, Keys: s.keys,
 		OnChange: s.changed, Relayed: s.relayedDevices, Probe: s.probeDevice, SecureCookies: cfg.SecureCookies, AllowPublicClients: cfg.AllowPublicClients,
 		ClientIPHeader: cfg.ClientIPHeader, TrustedProxies: cfg.TrustedProxies, BasePath: cfg.BasePath, Demo: cfg.Demo, DB: st.DB,

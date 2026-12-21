@@ -34,6 +34,8 @@ type stateResp struct {
 	// CAFingerprint is set when the Station serves HTTPS with its own CA.
 	CAFingerprint string `json:"ca_fingerprint,omitempty"`
 	BasePath      string `json:"base_path,omitempty"`
+	// Version is the running Station's release; only signed-in non-guest users get it.
+	Version string `json:"version,omitempty"`
 }
 
 type whistleState struct {
@@ -72,6 +74,7 @@ func (b *Board) handleState(w http.ResponseWriter, r *http.Request) {
 			}
 			ok, why := whistle.Available()
 			resp.Whistle = &whistleState{Available: ok, Reason: why}
+			resp.Version = b.cfg.Version
 			resp.KeyExpiry = b.cfg.Devices != nil && b.cfg.Devices.KeyLifetime() > 0
 			if b.cfg.TLS != nil {
 				resp.CAFingerprint = b.cfg.TLS.Fingerprint()
