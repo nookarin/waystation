@@ -104,6 +104,13 @@ function DeviceRow({ d, admin, expiry, showOwner, canWake, onChange }: { d: Devi
             . {t.note}
           </p>
         )}
+        {t && t.replies > 0 && (
+          <p className="meta" role="status">
+            Streaming: <strong className={t.streaming === 'good' ? 'ok' : t.streaming === 'poor' ? 'error' : undefined}>{t.streaming}</strong>
+            {' · '}delay {t.rtt_min_ms.toFixed(1)}–{t.rtt_max_ms.toFixed(1)} ms · jitter {t.jitter_ms.toFixed(1)} ms · loss {t.loss_pct}%.
+            {' '}{t.streaming_note}
+          </p>
+        )}
         {wake.isSuccess && <p className="ok" role="status">Wake packet sent. The device can take a minute to boot.</p>}
         {wake.isError && <p className="error" role="alert">{wake.error.message}</p>}
         {revoke.isError && <p className="error" role="alert">{revoke.error.message}</p>}

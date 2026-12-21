@@ -54,7 +54,8 @@ test('Test network posts to the device and reports the result', async ({ page })
   await page.route('**/api/devices/dev-1/test', async (route) => {
     called = true;
     await json(route, {
-      path: 'direct', sent: 3, replies: 3, rtt_ms: 12.4, verdict: 'ok', note: 'Connection is healthy.',
+      path: 'direct', sent: 3, replies: 3, rtt_ms: 12.4, rtt_min_ms: 10.1, rtt_max_ms: 15.2, jitter_ms: 2.3, loss_pct: 0,
+      verdict: 'ok', streaming: 'good', streaming_note: 'Good for streaming.', note: 'Connection is healthy.',
     });
   });
 
@@ -63,6 +64,7 @@ test('Test network posts to the device and reports the result', async ({ page })
 
   await expect(row.getByRole('status').filter({ hasText: '3/3 replies' })).toBeVisible();
   await expect(row.getByRole('status').filter({ hasText: '12.4 ms' })).toBeVisible();
+  await expect(row.getByRole('status').filter({ hasText: 'Streaming: good' })).toContainText('jitter 2.3 ms');
   expect(called).toBe(true);
 });
 

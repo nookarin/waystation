@@ -81,6 +81,14 @@ export interface NetTest {
   sent: number;
   replies: number;
   rtt_ms: number;
+  rtt_min_ms: number;
+  rtt_max_ms: number;
+  /** Mean change in round trip between consecutive replies. */
+  jitter_ms: number;
+  loss_pct: number;
+  /** How suitable the path is for streaming (Moonlight, Steam Link). */
+  streaming: 'good' | 'fair' | 'poor' | 'unreachable';
+  streaming_note: string;
   verdict: 'ok' | 'slow' | 'degraded' | 'unreachable';
   control_online: boolean;
   note: string;
