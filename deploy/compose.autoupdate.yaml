@@ -14,7 +14,7 @@
 #    the database forward on start and cannot be taken back to an older version
 #    without restoring a backup.
 #  * To stop following :latest, pin the version in compose.yaml
-#    (ghcr.io/nookarin/waystation:1.0.0) and update by changing that line.
+#    (ghcr.io/nookarin/waystation:1.1.0) and update by changing that line.
 #  * The upstream containrrr/watchtower project is archived. This file defaults to a
 #    maintained fork; set WATCHTOWER_IMAGE in .env to use another one.
 services:

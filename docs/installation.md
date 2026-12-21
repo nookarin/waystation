@@ -33,7 +33,7 @@ You do **not** need an account anywhere, a domain name, or an open router port t
 
 ## 2. Install the Station
 
-The image is published at `ghcr.io/nookarin/waystation`. Use a **version tag** (for example `1.0.1`) rather than `latest` so you decide when to update and can roll back. Find the current tag on the [packages page](https://github.com/nookarin?tab=packages).
+The image is published at `ghcr.io/nookarin/waystation`. Use a **version tag** (for example `1.1.0`) rather than `latest` so you decide when to update and can roll back. Find the current tag on the [packages page](https://github.com/nookarin?tab=packages).
 
 ### Option A: Docker Compose (any Linux machine or NAS)
 
@@ -54,7 +54,7 @@ The image is published at `ghcr.io/nookarin/waystation`. Use a **version tag** (
 3. **Edit `compose.yaml`.** Open it in a text editor and change these lines:
 
    ```yaml
-   image: ghcr.io/nookarin/waystation:1.0.1      # pin a version
+   image: ghcr.io/nookarin/waystation:1.1.0      # pin a version
    ...
    environment:
      WAYSTATION_PUBLIC_URL: "http://192.168.1.20:8081"   # an address your devices can reach (see below)
@@ -165,6 +165,8 @@ Every device can reach the Station at `10.77.0.1`. Your own devices can reach ea
 
 Other commands: `way leave` forgets this enrollment, `way whistle <device>` wakes one of your devices, and `way lockers mount ~/lockers --user NAME` mounts your files (needs [rclone](https://rclone.org/install/)).
 
+**Test network** (on each device) sends 10 small probes over the mesh and shows the delay range, jitter, packet loss and a streaming rating: *good* (no loss, delay up to 30 ms, jitter up to 8 ms), *fair* (loss up to 2%, delay up to 60 ms, jitter up to 20 ms) or *poor*. It does not measure bandwidth. A connection through the Signal Box relay adds delay, so a direct connection rates better.
+
 Device keys expire after a set time. The dashboard warns you before that and offers a **Renew** button.
 
 ---
@@ -187,6 +189,10 @@ Waking a sleeping machine needs the Station to share your LAN, which is why the 
 4. To let other apps use your models, create an **API key** on the same page. Point the app at `http://<station>/v1` with the key as its bearer token. Keys are shown once and can be revoked. If the PC is asleep, the app receives `503` with a `Retry-After` header while it wakes, so it should retry.
 
 The Station connects only to private home-network addresses, and only admins can use these features.
+
+### Colors and wallpaper
+
+The round button in the bottom-right corner of every page (also the sign-in page) opens **Appearance**: light, dark or system mode, an accent color, and a wallpaper. Pick one of the 15 built-in wallpapers or use **Add your own image** (up to 12; they are shrunk and kept in this browser only, never sent to the Station). **Fade** and **Blur** keep text readable. These settings belong to the browser, not the account, so each device sets its own. **Reset** restores the defaults.
 
 ### HTTPS on your local network
 
@@ -227,8 +233,9 @@ The full list, including relay and WireGuard ports, is in the README.
 ### Update
 
 1. Look up the newest version tag.
-2. Change the `image:` line in `compose.yaml` (for example to `1.0.2`).
-3. Run `docker compose pull && docker compose up -d`. In Container Manager: stop the project and **Build** again.
+2. Change the `image:` line in `compose.yaml` (for example to `1.1.1`).
+3. Run `docker compose pull && docker compose up -d`. In Container Manager: stop the project and **Build** again. The container must be recreated; a plain restart keeps the old image.
+4. Refresh the dashboard with Ctrl+Shift+R, open **Settings** and check that **About → Station version** shows the version you chose. If the About card is missing, you are still running an older image.
 
 Your data stays in `./data`. The database is upgraded automatically on start and **cannot be downgraded**, so back up before updating.
 
@@ -272,6 +279,7 @@ This keeps your data. To delete everything, also remove the `data` folder. On ea
 | `way up` fails | It needs root (`sudo way up`) and a Linux kernel with WireGuard and `/dev/net/tun`. |
 | The ticket is rejected | Tickets work once and expire after 10 minutes. Make a new one. |
 | Wake-on-LAN does nothing | The container must use host networking, the target needs Wake-on-LAN enabled, and the MAC address must be right. The Settings page shows whether Whistle is available. |
+| The dashboard has no round Appearance button, or **Settings** has no **About** card | The page is served by an older image or an old cached copy. Recreate the container from the new image (`docker compose pull && docker compose up -d`), then press Ctrl+Shift+R. |
 | The dashboard says `client IP header present from untrusted peer` (log) | `WAYSTATION_TRUSTED_PROXIES` does not match your proxy. Put the address from the log, as `/32`, in that setting. |
 
 To see what is happening, read the logs: `docker compose logs -f waystation`. Set `WAYSTATION_LOG_LEVEL: "debug"` for more detail.

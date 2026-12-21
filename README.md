@@ -20,6 +20,7 @@ reach your own things from anywhere without exposing a login page to the interne
 - Join your devices (Linux today) into one encrypted WireGuard mesh with a single-use **ticket** or QR code. Devices of one user reach each other; different users stay isolated.
 - Direct connections on the same LAN and across NATs (STUN, hole punching), with a relay (**Signal Box**, over UDP or WebSocket) when a direct path is impossible, so it also works behind a Cloudflare Tunnel.
 - Device key expiry with a warning and a Renew button, and one-click revoke.
+- **Test network** per device: delay range, jitter, packet loss and a good/fair/poor rating for game and desktop streaming.
 
 **Personal cloud**
 - **Lockers**: browse, upload (resumable, any size), download, move and delete files in the browser; mount them with WebDAV or `way lockers mount` (rclone).
@@ -37,6 +38,7 @@ reach your own things from anywhere without exposing a login page to the interne
 - A threat model with a test behind every protection: [docs/threat-model.md](docs/threat-model.md).
 
 **Run it**
+- Make the dashboard yours: a floating **Appearance** button sets light/dark mode, accent color and a wallpaper (15 built in, or add your own). **Settings → About** shows the running version.
 - One small container (31 MB), an embedded React dashboard, local HTTPS with its own CA, multi-arch images pushed with one command (`deploy/release.sh`), and optional self-updating.
 - Live example, run by the author on a Synology NAS behind Cloudflare: <https://waystation.nookarin.dev>
 
@@ -124,6 +126,9 @@ when the Station looks like it is on a bridge network.
 | Departures Board (React): devices, Lockers, users, settings; reachable on the LAN and inside the mesh | Done |
 | Lockers: file browser, resumable uploads (tus), WebDAV, `way lockers mount` (rclone), disk reconciliation | Done (not yet tried on a Synology) |
 | Whistle (Wake-on-LAN) from the Board and `way whistle` | Done (needs host networking) |
+| **Test network** on each device: delay range, jitter, packet loss and a good/fair/poor rating for game and desktop streaming (delay, jitter and loss only; bandwidth is not measured) | Done |
+| **Appearance** button (bottom-right corner of every page): light/dark mode, accent color, 15 built-in wallpapers or your own images (kept in the browser), fade and blur | Done |
+| **Settings → About** shows the running Station version, to confirm an update | Done |
 | Local AI: chat with Ollama on a PC at home, waking it with Wake-on-LAN first (admin only) | Done; see [Local AI](#local-ai) |
 | API keys (`wsk_`) so other apps can use your local AI through an OpenAI-style `/v1` (admin creates them) | Done; see [Local AI](#local-ai) |
 | **Guest mode** button: a browser-only look-around with sample data, every action switched off | Done; see [Demo mode](#demo-mode) |
@@ -165,24 +170,24 @@ No CI is needed to ship a release. From a machine with Docker (Docker Desktop is
 
 ```sh
 docker login ghcr.io               # once; user = your GitHub name, password = token with write:packages
-bash deploy/release.sh 1.0.0       # vet + tests, then pushes :1.0.0 and :latest for amd64 and arm64
+bash deploy/release.sh 1.1.0       # vet + tests, then pushes :1.1.0 and :latest for amd64 and arm64
 ```
 
-Then pull `ghcr.io/nookarin/waystation:1.0.0` in Synology Container Manager (make the package public, or log the NAS in to ghcr.io).
-Pinned version tags let you roll back a bad update. On Linux or macOS, `make release VERSION=1.0.0` does the same.
+Then pull `ghcr.io/nookarin/waystation:1.1.0` in Synology Container Manager (make the package public, or log the NAS in to ghcr.io).
+Pinned version tags let you roll back a bad update. On Linux or macOS, `make release VERSION=1.1.0` does the same.
 
 ### First run on a NAS: two common errors
 
 - `open /data/waystation.db: permission denied`: the container runs as user `65532`, so give it the data folder: `sudo chown -R 65532:65532 ./data`. Create the folder yourself first, or Docker makes it root-owned.
 - `listen tcp :8080: bind: address already in use`: with host networking the container uses the NAS's own ports and something else has 8080. Set `WAYSTATION_BOARD_ADDR: ":18080"` and `WAYSTATION_CONTROL_ADDR: ":18081"` under `environment:`.
 
-In Container Manager the image is the `image:` line of `compose.yaml` (pin a version such as `ghcr.io/nookarin/waystation:1.0.1`), then stop the project and **Build** it again.
+In Container Manager the image is the `image:` line of `compose.yaml` (pin a version such as `ghcr.io/nookarin/waystation:1.1.0`), then stop the project and **Build** it again. To check that the update took, open **Settings**: the **About** card shows the running version.
 
 ### Updating the NAS
 
 Two ways, pick one:
 
-- **By hand (default).** Run `bash deploy/release.sh 1.1.0` on your PC, then in Container Manager change the image tag (or press **Pull** for `:latest`) and rebuild the project. Pin a version tag so you can roll back.
+- **By hand (default).** Run `bash deploy/release.sh 1.1.1` on your PC, then in Container Manager change the image tag (or press **Pull** for `:latest`) and rebuild the project. Pin a version tag so you can roll back.
 - **Self-updating (opt-in).** Add `deploy/compose.autoupdate.yaml` to the project. A helper container (Watchtower) checks the registry every day at 04:00, pulls a newer `:latest` and restarts Waystation. Change the time with `WAYSTATION_UPDATE_SCHEDULE` in `.env`.
 
   ```

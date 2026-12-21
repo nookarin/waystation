@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Waystation image on this machine and push it to ghcr.io (no CI needed).
 #
-#   bash deploy/release.sh 1.0.0
+#   bash deploy/release.sh 1.1.0
 #
 # One-time setup:  docker login ghcr.io
 #   user: your GitHub name; password: a personal access token with write:packages.
@@ -14,7 +14,7 @@ set -euo pipefail
 
 VERSION="${1:-}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-  echo "usage: bash deploy/release.sh <version>   e.g. 1.0.0" >&2
+  echo "usage: bash deploy/release.sh <version>   e.g. 1.1.0" >&2
   exit 1
 fi
 REGISTRY="${REGISTRY:-ghcr.io/nookarin/waystation}"
