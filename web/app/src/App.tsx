@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, setCsrf, type State } from './api';
+import { api, ApiError, setCsrf, type State } from './api';
 import { AuthPage, SetupPage } from './Auth';
 import { DevicesPage } from './Devices';
 import { LockersPage } from './Lockers';
@@ -42,14 +42,19 @@ function Shell({ state }: { state: State }) {
   const admin = user.role === 'admin';
   const guest = !!user.guest;
   const preview = !!state.preview;
+  const signedOut = () => {
+    setCsrf(undefined);
+    // Drop everything except the state query, which the page is still watching, then reload it.
+    // (Clearing the state query too would leave the page showing the old session until a refresh.)
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'state' });
+    void qc.invalidateQueries({ queryKey: ['state'] });
+  };
   const logout = useMutation({
     mutationFn: () => api('POST', 'logout'),
-    onSuccess: () => {
-      setCsrf(undefined);
-      // Drop everything except the state query, which the page is still watching, then reload it.
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'state' });
-      void qc.invalidateQueries({ queryKey: ['state'] });
-    },
+    onSuccess: signedOut,
+    // 401: the session had already ended (expired, revoked, or a demo guest that was cleaned up),
+    // so the user is signed out anyway. Anything else is shown next to the button.
+    onError: (err) => { if (err instanceof ApiError && err.status === 401) signedOut(); },
   });
   const tabs: [Tab, string, boolean][] = [
     ['devices', 'Devices', !guest],
@@ -71,7 +76,9 @@ function Shell({ state }: { state: State }) {
           ))}
         </nav>
         <span className="who">{preview ? 'Guest mode' : guest ? 'Demo guest' : user.username}{admin && !preview ? ' (admin)' : ''}</span>
-        <button className="ghost" onClick={() => logout.mutate()}>{preview ? 'Exit guest mode' : 'Sign out'}</button>
+        <button className="ghost" disabled={logout.isPending} onClick={() => logout.mutate()}>{preview ? 'Exit guest mode' : 'Sign out'}</button>
+        {logout.isError && !(logout.error instanceof ApiError && logout.error.status === 401) &&
+          <span className="error small" role="alert">Could not sign out: {logout.error.message}</span>}
       </header>
       <main>
         {preview && (

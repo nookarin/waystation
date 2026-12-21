@@ -84,3 +84,43 @@ test('lockers page lists files in the root folder', async ({ page }) => {
   await expect(page.getByText('hello.txt')).toBeVisible();
   await expect(page.getByText('512 B in 1 files')).toBeVisible();
 });
+
+test('signing out returns to the sign-in page without a refresh', async ({ page }) => {
+  const session = await mockState(page, state({ user: admin }));
+  await page.route('**/api/devices', (route) => json(route, []));
+  let calls = 0;
+  await page.route('**/api/logout', async (route) => {
+    calls++;
+    expect(route.request().headers()['x-csrf-token']).toBe('test-csrf');
+    session.set(state());
+    await json(route, { ok: true });
+  });
+  await page.goto('/');
+  await expect(page.getByText('alice (admin)')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('alice (admin)')).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
+test('signing out after the session already ended still returns to the sign-in page', async ({ page }) => {
+  const session = await mockState(page, state({ user: admin }));
+  await page.route('**/api/devices', (route) => json(route, []));
+  await page.route('**/api/logout', async (route) => {
+    session.set(state()); // the server no longer knows the session
+    await json(route, { error: 'not signed in' }, 401);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a failed sign-out says so instead of doing nothing', async ({ page }) => {
+  await mockState(page, state({ user: admin }));
+  await page.route('**/api/devices', (route) => json(route, []));
+  await page.route('**/api/logout', (route) => json(route, { error: 'cross-site request refused' }, 403));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not sign out: cross-site request refused');
+  await expect(page.getByText('alice (admin)')).toBeVisible();
+});
